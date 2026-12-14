@@ -93,9 +93,13 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
   int _navIndex = 0;
-  final _pageController = PageController(initialPage: 0);
   final _chatController = ChatBotController();
   final _searchController = TextEditingController();
+
+  /// Tabs are built lazily on first visit and then kept alive inside an
+  /// IndexedStack, so switching tabs never reloads data or replays entrance
+  /// animations.
+  final Set<int> _visitedTabs = <int>{0};
 
   String _t(String en, String ar) =>
       context.read<LanguageService>().isArabic ? ar : en;
@@ -156,6 +160,9 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
   late final AnimationController _entranceCtrl;
   late final List<Animation<double>> _fadeAnims;
   late final List<Animation<Offset>> _slideAnims;
+  late final AnimationController _tabSwitchCtrl;
+  late final Animation<double> _tabFade;
+  late final Animation<Offset> _tabSlide;
 
   @override
   void initState() {
@@ -207,12 +214,26 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     });
 
     _entranceCtrl.forward();
+
+    _tabSwitchCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 240),
+      value: 1,
+    );
+    _tabFade = CurvedAnimation(
+      parent: _tabSwitchCtrl,
+      curve: Curves.easeOutCubic,
+    );
+    _tabSlide = Tween<Offset>(
+      begin: const Offset(0, 0.012),
+      end: Offset.zero,
+    ).animate(CurvedAnimation(parent: _tabSwitchCtrl, curve: Curves.easeOutCubic));
   }
 
   @override
   void dispose() {
     _searchController.dispose();
-    _pageController.dispose();
+    _tabSwitchCtrl.dispose();
     _entranceCtrl.dispose();
     super.dispose();
   }
@@ -224,12 +245,40 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
 
   void _switchTab(int index) {
     if (index == _navIndex) return;
-    setState(() => _navIndex = index);
-    _pageController.animateToPage(
-      index,
-      duration: const Duration(milliseconds: 320),
-      curve: Curves.easeOutCubic,
-    );
+    setState(() {
+      _navIndex = index;
+      _visitedTabs.add(index);
+    });
+    _tabSwitchCtrl.forward(from: 0);
+  }
+
+  void _handleLogout() {
+    if (!mounted) return;
+    SmoothNavigation.resetTo(context, const SignInPage());
+  }
+
+  Widget _buildTab(int index) {
+    switch (index) {
+      case 1:
+        return FlyingTaxiPage(onBack: () => _switchTab(0));
+      case 2:
+        return TransitTripsPage(onBack: () => _switchTab(0));
+      case 3:
+        return const MyBookingsPage();
+      case 4:
+        return ChatBotPage(
+          controller: _chatController,
+          onBack: () => _switchTab(0),
+        );
+      case 5:
+        return ProfilePage(onLogout: _handleLogout);
+      case 6:
+        return ServicesPage(onBack: () => _switchTab(0));
+      case 7:
+        return PlacesPage(onBack: () => _switchTab(0));
+      default:
+        return _buildHomeContent();
+    }
   }
 
   void _openChatWithMessage(String message) {
@@ -331,7 +380,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     }
 
     return PopScope(
-      canPop: false,
+      canPop: _navIndex == 0,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop && _navIndex != 0) {
           _switchTab(0);
@@ -343,35 +392,22 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
         ),
         child: Scaffold(
           extendBody: true,
-          body: PageView(
-            controller: _pageController,
-            physics: const NeverScrollableScrollPhysics(),
-            onPageChanged: (index) {
-              if (_navIndex != index) {
-                setState(() => _navIndex = index);
-              }
-            },
-            children: [
-              _buildHomeContent(), // 0
-              FlyingTaxiPage(onBack: () => _switchTab(0)), // 1
-              TransitTripsPage(onBack: () => _switchTab(0)), // 2
-              const MyBookingsPage(), // 3
-              ChatBotPage(
-                controller: _chatController,
-                onBack: () => _switchTab(0),
-              ), // 4
-              ProfilePage(
-                onLogout: () {
-                  if (!mounted) return;
-                  Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
-                    MaterialPageRoute(builder: (_) => const SignInPage()),
-                    (_) => false,
+          body: FadeTransition(
+            opacity: _tabFade,
+            child: SlideTransition(
+              position: _tabSlide,
+              child: IndexedStack(
+                index: _navIndex,
+                children: List.generate(8, (index) {
+                  return TickerMode(
+                    enabled: index == _navIndex,
+                    child: _visitedTabs.contains(index)
+                        ? _buildTab(index)
+                        : const SizedBox.shrink(),
                   );
-                },
-              ), // 5
-              const ServicesPage(), // 6
-              const PlacesPage(), // 7
-            ],
+                }),
+              ),
+            ),
           ),
           bottomNavigationBar: _buildBottomNav(),
         ),
@@ -425,10 +461,17 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
   //  Header
   // ═══════════════════════════════════════════════════════════════════
   Widget _buildHeader() {
+    final width = MediaQuery.sizeOf(context).width;
+    final logoSize = (width * 0.34).clamp(96.0, 138.0);
+    final avatarSize = (width * 0.142).clamp(46.0, 58.0);
+    final gap = width < 350 ? 6.0 : 12.0;
+    final titleFs = width < 350 ? 16.0 : 18.0;
+    final hPad = (width * 0.056).clamp(16.0, 22.0);
+
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 22),
+      padding: EdgeInsets.symmetric(horizontal: hPad),
       child: SizedBox(
-        height: 124,
+        height: (width * 0.318).clamp(108.0, 124.0),
         child: Row(
           children: [
             // Greeting + title on the left
@@ -442,6 +485,8 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                       final name = auth.currentUser?.name ?? 'Traveler';
                       return Text(
                         'Hi, $name',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: roboto(
                           fontSize: 12,
                           color: kLightBlue,
@@ -453,8 +498,10 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                   const SizedBox(height: 2),
                   Text(
                     _t("Let's Enjoy\nYour Vacation!", 'استمتع\nبرحلتك!'),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
                     style: roboto(
-                      fontSize: 18,
+                      fontSize: titleFs,
                       fontWeight: FontWeight.w800,
                       height: 1.2,
                     ),
@@ -462,18 +509,15 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                 ],
               ),
             ),
-            const SizedBox(width: 12),
+            SizedBox(width: gap),
             // Logo exactly between left content and avatar
-            Transform.scale(
-              scale: 1.2,
-              child: Image.asset(
-                'img/logo_new.png',
-                width: 138,
-                height: 138,
-                fit: BoxFit.contain,
-              ),
+            Image.asset(
+              'img/logo_new.png',
+              width: logoSize,
+              height: logoSize,
+              fit: BoxFit.contain,
             ),
-            const SizedBox(width: 12),
+            SizedBox(width: gap),
             // Profile avatar on the right
             GestureDetector(
               onTap: () => _switchTab(5),
@@ -481,8 +525,8 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                 builder: (context, auth, _) {
                   final photoUrl = auth.currentUser?.photoUrl ?? '';
                   return Container(
-                    width: 58,
-                    height: 58,
+                    width: avatarSize,
+                    height: avatarSize,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
                       gradient: const LinearGradient(
@@ -498,16 +542,16 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                     ),
                     child: ClipOval(
                       child: photoUrl.isEmpty
-                          ? const Icon(
+                          ? Icon(
                               Icons.person_rounded,
                               color: Colors.white,
-                              size: 28,
+                              size: avatarSize * 0.48,
                             )
                           : TripImage(
                               imageUrl: photoUrl,
                               fit: BoxFit.cover,
-                              width: 58,
-                              height: 58,
+                              width: avatarSize,
+                              height: avatarSize,
                             ),
                     ),
                   );
@@ -691,70 +735,76 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
   //  Categories
   // ═══════════════════════════════════════════════════════════════════
   void _openTransitTrips() {
-    Navigator.of(context).push(
-      PageRouteBuilder(
-        transitionDuration: const Duration(milliseconds: 500),
-        reverseTransitionDuration: const Duration(milliseconds: 350),
-        pageBuilder: (context, anim, secAnim) => const TransitTripsPage(),
-        transitionsBuilder: (context, anim, secAnim, child) {
-          return FadeTransition(
-            opacity: CurvedAnimation(parent: anim, curve: Curves.easeOut),
-            child: SlideTransition(
-              position: Tween<Offset>(
-                begin: const Offset(0.06, 0),
-                end: Offset.zero,
-              ).animate(CurvedAnimation(parent: anim, curve: Curves.easeOut)),
-              child: child,
-            ),
-          );
-        },
-      ),
+    SmoothNavigation.slideRight(
+      context,
+      (_) => const TransitTripsPage(),
+      routeName: 'transit_trips',
     );
   }
 
   Widget _buildCategories() {
+    final width = MediaQuery.sizeOf(context).width;
+    final hPad = (width * 0.056).clamp(16.0, 22.0);
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 22),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: _categories.map((c) {
-          final targetIndex = c.label == 'Flying Taxi'
-              ? 1
-              : c.label == 'Transit Trips'
-              ? 2
-              : c.label == 'Services'
-              ? 6
-              : 7;
-          return GestureDetector(
-            onTap: () => _switchTab(targetIndex),
-            child: Column(
-              children: [
-                Container(
-                  width: 64,
-                  height: 64,
-                  decoration: BoxDecoration(
-                    color: c.color.withValues(alpha: 0.10),
-                    borderRadius: BorderRadius.circular(18),
-                    border: Border.all(
-                      color: c.color.withValues(alpha: 0.18),
-                      width: 1,
-                    ),
+      padding: EdgeInsets.symmetric(horizontal: hPad),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final itemWidth = constraints.maxWidth / _categories.length;
+          final boxSize = (itemWidth - 14).clamp(46.0, 64.0);
+          return Row(
+            children: _categories.map((c) {
+              final targetIndex = c.label == 'Flying Taxi'
+                  ? 1
+                  : c.label == 'Transit Trips'
+                  ? 2
+                  : c.label == 'Services'
+                  ? 6
+                  : 7;
+              return Expanded(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => _switchTab(targetIndex),
+                  child: Column(
+                    children: [
+                      Container(
+                        width: boxSize,
+                        height: boxSize,
+                        decoration: BoxDecoration(
+                          color: c.color.withValues(alpha: 0.10),
+                          borderRadius: BorderRadius.circular(boxSize * 0.28),
+                          border: Border.all(
+                            color: c.color.withValues(alpha: 0.18),
+                            width: 1,
+                          ),
+                        ),
+                        child: Icon(
+                          c.icon,
+                          color: c.color,
+                          size: boxSize * 0.44,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 2),
+                        child: Text(
+                          _categoryLabel(c.label),
+                          textAlign: TextAlign.center,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: roboto(
+                            fontSize: itemWidth < 76 ? 10.5 : 12,
+                            fontWeight: FontWeight.w600,
+                            color: Colors.grey.shade700,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
-                  child: Icon(c.icon, color: c.color, size: 28),
                 ),
-                const SizedBox(height: 8),
-                Text(
-                  _categoryLabel(c.label),
-                  style: roboto(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: Colors.grey.shade700,
-                  ),
-                ),
-              ],
-            ),
+              );
+            }).toList(),
           );
-        }).toList(),
+        },
       ),
     );
   }
@@ -983,16 +1033,17 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
       (Icons.smart_toy_rounded, _t('AI Chat', 'محادثة AI'), 4),
       (Icons.person_outline_rounded, _t('Profile', 'البروفايل'), 5),
     ];
+    final compact = MediaQuery.sizeOf(context).width < 360;
 
     return SafeArea(
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+        padding: const EdgeInsets.fromLTRB(12, 6, 12, 12),
         child: Container(
-          height: 72,
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          height: compact ? 64 : 68,
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
           decoration: BoxDecoration(
             color: const Color(0xFFF5F5F7),
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(14),
             boxShadow: [
               BoxShadow(
                 color: Colors.black.withValues(alpha: 0.05),
@@ -1002,17 +1053,17 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
             ],
           ),
           child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
             children: List.generate(items.length, (i) {
               final active = i == _navIndex;
-              final icon = items[i].$1;
-              final label = items[i].$2;
-              return _NavItem(
-                icon: icon,
-                label: label,
-                active: active,
-                showLabel: true,
-                onTap: () => _switchTab(i),
+              return Expanded(
+                child: _NavItem(
+                  icon: items[i].$1,
+                  label: items[i].$2,
+                  active: active,
+                  showLabel: true,
+                  compact: compact,
+                  onTap: () => _switchTab(i),
+                ),
               );
             }),
           ),
@@ -1030,6 +1081,7 @@ class _NavItem extends StatelessWidget {
   final String label;
   final bool active;
   final bool showLabel;
+  final bool compact;
   final VoidCallback onTap;
 
   const _NavItem({
@@ -1038,6 +1090,7 @@ class _NavItem extends StatelessWidget {
     required this.active,
     required this.showLabel,
     required this.onTap,
+    this.compact = false,
   });
 
   @override
@@ -1045,21 +1098,35 @@ class _NavItem extends StatelessWidget {
     return GestureDetector(
       onTap: onTap,
       behavior: HitTestBehavior.opaque,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(icon, size: 24, color: active ? kBlue : Colors.grey.shade400),
-          const SizedBox(height: 4),
-          Text(
-            label,
-            style: roboto(
-              fontSize: 12,
-              fontWeight: FontWeight.w500,
-              color: active ? kBlue : Colors.grey.shade500,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 2),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              icon,
+              size: compact ? 20 : 22,
+              color: active ? kBlue : Colors.grey.shade400,
             ),
-          ),
-        ],
+            SizedBox(height: compact ? 2 : 4),
+            if (showLabel)
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  softWrap: false,
+                  overflow: TextOverflow.visible,
+                  style: roboto(
+                    fontSize: compact ? 10 : 11,
+                    fontWeight: FontWeight.w600,
+                    color: active ? kBlue : Colors.grey.shade500,
+                  ),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -1128,7 +1195,6 @@ void _openTripDetail(BuildContext context, TripModel trip) {
       context,
       (context) => TripDetailPage(trip: flyingTrip),
       routeName: 'trip_detail_flying',
-      duration: const Duration(milliseconds: 450),
     );
   } else {
     final transitTrip = _asTransitTrip(trip);
@@ -1136,7 +1202,6 @@ void _openTripDetail(BuildContext context, TripModel trip) {
       context,
       (context) => TransitTripDetailPage(trip: transitTrip),
       routeName: 'trip_detail_transit',
-      duration: const Duration(milliseconds: 450),
     );
   }
 }

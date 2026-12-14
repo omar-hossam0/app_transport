@@ -8,6 +8,7 @@ import 'package:firebase_database/firebase_database.dart';
 import 'package:provider/provider.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'firebase_options.dart';
+import 'models/user_model.dart';
 import 'services/auth_service.dart';
 import 'services/booking_service.dart';
 import 'services/favorites_service.dart';
@@ -15,8 +16,10 @@ import 'services/trip_service.dart';
 import 'services/admin_service.dart';
 import 'services/notification_service.dart';
 import 'services/language_service.dart';
+import 'services/smooth_navigation.dart';
 import 'pages/sign_in_page.dart';
 import 'pages/home_page.dart';
+import 'pages/email_verification_pending_page.dart';
 import 'pages/admin/admin_dashboard_page.dart';
 
 Future<void> main() async {
@@ -140,41 +143,91 @@ class MyApp extends StatelessWidget {
   }
 }
 
-class AuthGate extends StatelessWidget {
+class AuthGate extends StatefulWidget {
   const AuthGate({super.key});
 
   @override
+  State<AuthGate> createState() => _AuthGateState();
+}
+
+class _AuthGateState extends State<AuthGate> {
+  bool _navigated = false;
+
+  Widget _destinationFor(AuthService auth, UserModel user) {
+    if (auth.needsEmailVerification) {
+      return const EmailVerificationPendingPage();
+    }
+    return user.isAdmin ? const AdminDashboardPage() : const HomePage();
+  }
+
+  void _routeAutomatically(AuthService auth) {
+    if (_navigated) return;
+    final user = auth.currentUser;
+    if (user == null) return;
+    _navigated = true;
+    final destination = _destinationFor(auth, user);
+    // Let the splash paint one frame with the restored session, then fade
+    // straight into the dashboard — no sign-in tap required.
+    Future.delayed(const Duration(milliseconds: 140), () {
+      if (!mounted) return;
+      SmoothNavigation.resetTo(
+        context,
+        destination,
+        duration: const Duration(milliseconds: 360),
+      );
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
-    context.watch<AuthService>();
-    return const SplashScreen();
+    final auth = context.watch<AuthService>();
+
+    if (!auth.isRestoringSession) {
+      if (auth.currentUser != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _routeAutomatically(auth);
+        });
+      } else if (_navigated) {
+        _navigated = false;
+      }
+    }
+
+    return SplashScreen(
+      isRestoring: auth.isRestoringSession,
+      onExplore: () {
+        if (_navigated) return;
+        final user = auth.currentUser;
+        final destination = user == null
+            ? const SignInPage()
+            : _destinationFor(auth, user);
+        _navigated = true;
+        SmoothNavigation.resetTo(context, destination);
+      },
+    );
   }
 }
 
 class SplashScreen extends StatelessWidget {
-  const SplashScreen({super.key});
+  final bool isRestoring;
+  final VoidCallback? onExplore;
+
+  const SplashScreen({super.key, this.isRestoring = false, this.onExplore});
 
   void _openSignIn(BuildContext context) {
+    if (isRestoring) return;
+    if (onExplore != null) {
+      onExplore!();
+      return;
+    }
     final auth = context.read<AuthService>();
     if (auth.isRestoringSession) return;
-
     final user = auth.currentUser;
     final destination = user == null
         ? const SignInPage()
         : user.isAdmin
         ? const AdminDashboardPage()
         : const HomePage();
-
-    Navigator.of(context).pushAndRemoveUntil(
-      PageRouteBuilder(
-        transitionDuration: const Duration(milliseconds: 450),
-        pageBuilder: (context, anim, secAnim) => destination,
-        transitionsBuilder: (context, anim, secAnim, child) => FadeTransition(
-          opacity: CurvedAnimation(parent: anim, curve: Curves.easeOut),
-          child: child,
-        ),
-      ),
-      (_) => false,
-    );
+    SmoothNavigation.resetTo(context, destination);
   }
 
   @override
@@ -233,138 +286,164 @@ class SplashScreen extends StatelessWidget {
                 // Frosted glass button with warm amber tint
                 GestureDetector(
                   onTap: () => _openSignIn(context),
-                  child: Container(
-                    height: 56,
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(30),
-                      boxShadow: [
-                        // Warm amber glow
-                        BoxShadow(
-                          color: const Color(
-                            0xFFD4A04A,
-                          ).withValues(alpha: 0.25),
-                          blurRadius: 18,
-                          spreadRadius: -2,
-                          offset: const Offset(0, 6),
-                        ),
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.35),
-                          blurRadius: 16,
-                          offset: const Offset(0, 4),
-                        ),
-                      ],
-                    ),
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(30),
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          // Warm amber-tinted frosted glass background
-                          BackdropFilter(
-                            filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-                            child: Container(
-                              decoration: BoxDecoration(
-                                gradient: LinearGradient(
-                                  begin: Alignment.topCenter,
-                                  end: Alignment.bottomCenter,
-                                  colors: [
-                                    const Color(
-                                      0xFFB8885A,
-                                    ).withValues(alpha: 0.50),
-                                    const Color(
-                                      0xFF8B6540,
-                                    ).withValues(alpha: 0.55),
-                                    const Color(
-                                      0xFF6B4C30,
-                                    ).withValues(alpha: 0.60),
-                                  ],
-                                ),
-                                border: Border.all(
-                                  color: const Color(
-                                    0xFFD4A04A,
-                                  ).withValues(alpha: 0.60),
-                                  width: 1.3,
-                                ),
-                                borderRadius: BorderRadius.circular(30),
-                              ),
-                            ),
+                  child: AnimatedOpacity(
+                    duration: const Duration(milliseconds: 200),
+                    opacity: isRestoring ? 0.85 : 1,
+                    child: Container(
+                      height: 56,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(30),
+                        boxShadow: [
+                          // Warm amber glow
+                          BoxShadow(
+                            color: const Color(
+                              0xFFD4A04A,
+                            ).withValues(alpha: 0.25),
+                            blurRadius: 18,
+                            spreadRadius: -2,
+                            offset: const Offset(0, 6),
                           ),
-                          // Top highlight line (subtle shine)
-                          Align(
-                            alignment: Alignment.topCenter,
-                            child: Container(
-                              height: 1.0,
-                              margin: const EdgeInsets.symmetric(
-                                horizontal: 16,
-                              ),
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(10),
-                                gradient: LinearGradient(
-                                  colors: [
-                                    Colors.transparent,
-                                    Colors.white.withValues(alpha: 0.35),
-                                    Colors.transparent,
-                                  ],
-                                ),
-                              ),
-                            ),
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.35),
+                            blurRadius: 16,
+                            offset: const Offset(0, 4),
                           ),
-                          // Bottom center bright glow/shine
-                          Align(
-                            alignment: const Alignment(0.0, 1.4),
-                            child: Container(
-                              width: 120,
-                              height: 24,
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(20),
-                                boxShadow: [
-                                  BoxShadow(
+                        ],
+                      ),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(30),
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            // Warm amber-tinted frosted glass background
+                            BackdropFilter(
+                              filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+                              child: Container(
+                                decoration: BoxDecoration(
+                                  gradient: LinearGradient(
+                                    begin: Alignment.topCenter,
+                                    end: Alignment.bottomCenter,
+                                    colors: [
+                                      const Color(
+                                        0xFFB8885A,
+                                      ).withValues(alpha: 0.50),
+                                      const Color(
+                                        0xFF8B6540,
+                                      ).withValues(alpha: 0.55),
+                                      const Color(
+                                        0xFF6B4C30,
+                                      ).withValues(alpha: 0.60),
+                                    ],
+                                  ),
+                                  border: Border.all(
                                     color: const Color(
-                                      0xFFE8C170,
+                                      0xFFD4A04A,
                                     ).withValues(alpha: 0.60),
-                                    blurRadius: 28,
-                                    spreadRadius: 2,
+                                    width: 1.3,
                                   ),
-                                  BoxShadow(
-                                    color: Colors.white.withValues(alpha: 0.30),
-                                    blurRadius: 16,
-                                    spreadRadius: -2,
-                                  ),
-                                ],
+                                  borderRadius: BorderRadius.circular(30),
+                                ),
                               ),
                             ),
-                          ),
-                          // Content row
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              const Icon(
-                                Icons.location_on_rounded,
-                                color: Colors.white,
-                                size: 22,
+                            // Top highlight line (subtle shine)
+                            Align(
+                              alignment: Alignment.topCenter,
+                              child: Container(
+                                height: 1.0,
+                                margin: const EdgeInsets.symmetric(
+                                  horizontal: 16,
+                                ),
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(10),
+                                  gradient: LinearGradient(
+                                    colors: [
+                                      Colors.transparent,
+                                      Colors.white.withValues(alpha: 0.35),
+                                      Colors.transparent,
+                                    ],
+                                  ),
+                                ),
                               ),
-                              const SizedBox(width: 10),
-                              Text(
-                                isArabic
-                                    ? 'استكشف الوجهات المصرية'
-                                    : 'Explore Egyptian Destinations',
-                                style: TextStyle(
-                                  fontSize: 14.5,
-                                  fontWeight: FontWeight.w600,
-                                  color: Colors.white.withValues(alpha: 0.95),
-                                  letterSpacing: 0.3,
-                                  shadows: const [
-                                    Shadow(
-                                      color: Color(0x88000000),
-                                      blurRadius: 4,
-                                      offset: Offset(0, 1),
+                            ),
+                            // Bottom center bright glow/shine
+                            Align(
+                              alignment: const Alignment(0.0, 1.4),
+                              child: Container(
+                                width: 120,
+                                height: 24,
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(20),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: const Color(
+                                        0xFFE8C170,
+                                      ).withValues(alpha: 0.60),
+                                      blurRadius: 28,
+                                      spreadRadius: 2,
+                                    ),
+                                    BoxShadow(
+                                      color: Colors.white.withValues(
+                                        alpha: 0.30,
+                                      ),
+                                      blurRadius: 16,
+                                      spreadRadius: -2,
                                     ),
                                   ],
                                 ),
                               ),
-                            ],
-                          ),
-                        ],
+                            ),
+                            // Content row
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                if (isRestoring)
+                                  const SizedBox(
+                                    width: 18,
+                                    height: 18,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: Colors.white,
+                                    ),
+                                  )
+                                else
+                                  const Icon(
+                                    Icons.location_on_rounded,
+                                    color: Colors.white,
+                                    size: 22,
+                                  ),
+                                const SizedBox(width: 10),
+                                Flexible(
+                                  child: Text(
+                                    isRestoring
+                                        ? (isArabic
+                                              ? 'جاري استعادة جلستك...'
+                                              : 'Restoring your session...')
+                                        : (isArabic
+                                              ? 'استكشف الوجهات المصرية'
+                                              : 'Explore Egyptian Destinations'),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 14.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: Colors.white.withValues(
+                                        alpha: 0.95,
+                                      ),
+                                      letterSpacing: 0.3,
+                                      shadows: const [
+                                        Shadow(
+                                          color: Color(0x88000000),
+                                          blurRadius: 4,
+                                          offset: Offset(0, 1),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ),

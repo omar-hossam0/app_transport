@@ -37,19 +37,25 @@ class UserModel {
   /// Create UserModel from JSON Map
   factory UserModel.fromMap(Map<String, dynamic> map) {
     return UserModel(
-      uid: map['uid'] ?? '',
-      email: map['email'] ?? '',
-      name: map['name'] ?? '',
-      phoneNumber: map['phoneNumber'] ?? '',
-      photoUrl: map['photoUrl'] ?? '',
+      uid: (map['uid'] ?? '').toString(),
+      email: (map['email'] ?? '').toString(),
+      name: (map['name'] ?? '').toString(),
+      phoneNumber: (map['phoneNumber'] ?? '').toString(),
+      photoUrl: (map['photoUrl'] ?? '').toString(),
       isAdmin: map['isAdmin'] == true,
-      createdAt: map['createdAt'] != null
-          ? DateTime.parse(map['createdAt'])
-          : DateTime.now(),
-      lastLogin: map['lastLogin'] != null
-          ? DateTime.parse(map['lastLogin'])
-          : DateTime.now(),
+      createdAt: _parseDate(map['createdAt']),
+      lastLogin: _parseDate(map['lastLogin']),
     );
+  }
+
+  static DateTime _parseDate(dynamic raw) {
+    if (raw is String && raw.trim().isNotEmpty) {
+      return DateTime.tryParse(raw.trim()) ?? DateTime.now();
+    }
+    if (raw is num) {
+      return DateTime.fromMillisecondsSinceEpoch(raw.toInt());
+    }
+    return DateTime.now();
   }
 
   /// Create a copy with updated fields

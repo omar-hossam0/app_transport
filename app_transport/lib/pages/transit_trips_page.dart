@@ -1129,28 +1129,10 @@ class _TransitTripsPageState extends State<TransitTripsPage>
   }
 
   void _openDetail(TransitTrip trip) {
-    Navigator.of(context).push(
-      PageRouteBuilder(
-        transitionDuration: const Duration(milliseconds: 500),
-        reverseTransitionDuration: const Duration(milliseconds: 350),
-        pageBuilder: (c, a, s) => TransitTripDetailPage(trip: trip),
-        transitionsBuilder: (c, a, s, child) => ScaleTransition(
-          scale: Tween<double>(
-            begin: 0.92,
-            end: 1.0,
-          ).animate(CurvedAnimation(parent: a, curve: Curves.easeOutCubic)),
-          child: FadeTransition(
-            opacity: CurvedAnimation(parent: a, curve: Curves.easeOutCubic),
-            child: SlideTransition(
-              position: Tween<Offset>(
-                begin: const Offset(0.12, 0),
-                end: Offset.zero,
-              ).animate(CurvedAnimation(parent: a, curve: Curves.easeOutCubic)),
-              child: child,
-            ),
-          ),
-        ),
-      ),
+    SmoothNavigation.slideRight(
+      context,
+      (_) => TransitTripDetailPage(trip: trip),
+      routeName: 'transit_trip_detail',
     );
   }
 
@@ -1209,9 +1191,20 @@ class _TransitTripsPageState extends State<TransitTripsPage>
       );
     }
 
-    // Add local trips that aren't in Firebase yet (by name)
+    // Add local trips that aren't in Firebase yet (by name), skipping any
+    // trip the admin has hidden or deleted from the catalog.
     for (var i = 0; i < transitTrips.length; i++) {
-      final local = _forLocale(transitTrips[i], i, isArabic);
+      final source = transitTrips[i];
+      if (tripSvc.isTripHidden(
+        id: source.id,
+        name: source.name,
+        type: TripType.transit,
+        durationMinutes: (source.durationHoursExact * 60).round(),
+        priceUsd: source.priceUsd.toDouble(),
+      )) {
+        continue;
+      }
+      final local = _forLocale(source, i, isArabic);
       if (!allTrips.any((t) => t.name == local.name)) {
         allTrips.add(local);
       }
@@ -1286,18 +1279,22 @@ class _TransitTripsPageState extends State<TransitTripsPage>
                               ),
                             ),
                           ),
-                          const SizedBox(width: 14),
-                          Text(
-                            UiTranslation.display(context, 'Transit Trips'),
-                            style: roboto(
-                              fontSize: 22,
-                              fontWeight: FontWeight.w800,
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Text(
+                              UiTranslation.display(context, 'Transit Trips'),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: roboto(
+                                fontSize: 21,
+                                fontWeight: FontWeight.w800,
+                              ),
                             ),
                           ),
-                          const Spacer(),
+                          const SizedBox(width: 8),
                           Container(
                             padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
+                              horizontal: 10,
                               vertical: 6,
                             ),
                             decoration: BoxDecoration(
@@ -1305,22 +1302,27 @@ class _TransitTripsPageState extends State<TransitTripsPage>
                               borderRadius: BorderRadius.circular(20),
                             ),
                             child: Row(
+                              mainAxisSize: MainAxisSize.min,
                               children: [
-                                Icon(
+                                const Icon(
                                   Icons.flight_land_rounded,
                                   color: kBlue,
                                   size: 14,
                                 ),
                                 const SizedBox(width: 5),
-                                Text(
-                                  UiTranslation.display(
-                                    context,
-                                    'Cairo Airport',
-                                  ),
-                                  style: roboto(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w600,
-                                    color: kBlue,
+                                Flexible(
+                                  child: Text(
+                                    UiTranslation.display(
+                                      context,
+                                      'Cairo Airport',
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: roboto(
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: kBlue,
+                                    ),
                                   ),
                                 ),
                               ],
@@ -1452,7 +1454,7 @@ class _TransitTripsPageState extends State<TransitTripsPage>
                   padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
                   child: GestureDetector(
                     onTap: () {
-                      SmoothNavigation.zoomIn(
+                      SmoothNavigation.slideUp(
                         context,
                         (context) => const ChatBotPage(),
                         routeName: 'chatbot_transit',

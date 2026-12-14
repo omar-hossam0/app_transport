@@ -165,10 +165,10 @@ class TripModel {
       itinerary: stops,
       isActive: map['isActive'] != false,
       createdAt: DateTime.fromMillisecondsSinceEpoch(
-        (map['createdAtEpoch'] as int?) ?? 0,
+        ((map['createdAtEpoch'] ?? 0) as num).toInt(),
       ),
       updatedAt: DateTime.fromMillisecondsSinceEpoch(
-        (map['updatedAtEpoch'] as int?) ?? 0,
+        ((map['updatedAtEpoch'] ?? 0) as num).toInt(),
       ),
     );
   }

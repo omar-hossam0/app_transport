@@ -7,6 +7,7 @@ import 'email_verification_pending_page.dart';
 import 'sign_up_page.dart';
 import '../services/auth_service.dart';
 import '../services/notification_service.dart';
+import '../services/smooth_navigation.dart';
 
 class SignInPage extends StatefulWidget {
   const SignInPage({super.key});
@@ -60,26 +61,7 @@ class _SignInPageState extends State<SignInPage>
 
   void _goToHome({required bool isAdmin}) {
     final target = isAdmin ? const AdminDashboardPage() : const HomePage();
-    Navigator.of(context).pushAndRemoveUntil(
-      PageRouteBuilder(
-        transitionDuration: const Duration(milliseconds: 650),
-        reverseTransitionDuration: const Duration(milliseconds: 400),
-        pageBuilder: (context, anim, secAnim) => target,
-        transitionsBuilder: (context, anim, secAnim, child) {
-          return FadeTransition(
-            opacity: CurvedAnimation(parent: anim, curve: Curves.easeOut),
-            child: SlideTransition(
-              position: Tween<Offset>(
-                begin: const Offset(0, 0.08),
-                end: Offset.zero,
-              ).animate(CurvedAnimation(parent: anim, curve: Curves.easeOut)),
-              child: child,
-            ),
-          );
-        },
-      ),
-      (_) => false,
-    );
+    SmoothNavigation.resetTo(context, target);
   }
 
   Future<void> _handleSignIn() async {
@@ -102,17 +84,18 @@ class _SignInPageState extends State<SignInPage>
       if (user != null) {
         await context.read<NotificationService>().registerForUser(user.uid);
       }
+      if (!mounted) return;
       _showSuccessSnackBar('Welcome back!');
-      Future.delayed(
-        const Duration(milliseconds: 500),
-        () => _goToHome(isAdmin: user?.isAdmin == true),
-      );
+      Future.delayed(const Duration(milliseconds: 180), () {
+        if (!mounted) return;
+        _goToHome(isAdmin: user?.isAdmin == true);
+      });
     } else {
       if (authService.needsEmailVerification) {
-        Navigator.of(context).push(
-          MaterialPageRoute(
-            builder: (_) => const EmailVerificationPendingPage(),
-          ),
+        SmoothNavigation.slideRight(
+          context,
+          (_) => const EmailVerificationPendingPage(),
+          routeName: 'email_verification',
         );
         return;
       }
@@ -132,11 +115,12 @@ class _SignInPageState extends State<SignInPage>
       if (user != null) {
         await context.read<NotificationService>().registerForUser(user.uid);
       }
+      if (!mounted) return;
       _showSuccessSnackBar('Signed in with Google successfully');
-      Future.delayed(
-        const Duration(milliseconds: 500),
-        () => _goToHome(isAdmin: user?.isAdmin == true),
-      );
+      Future.delayed(const Duration(milliseconds: 180), () {
+        if (!mounted) return;
+        _goToHome(isAdmin: user?.isAdmin == true);
+      });
       return;
     }
 
@@ -202,30 +186,25 @@ class _SignInPageState extends State<SignInPage>
   }
 
   void _goToSignUp() {
-    Navigator.of(context).push(
-      PageRouteBuilder(
-        transitionDuration: const Duration(milliseconds: 450),
-        pageBuilder: (context, anim, secAnim) => const SignUpPage(),
-        transitionsBuilder: (context, anim, secAnim, child) => SlideTransition(
-          position: Tween<Offset>(
-            begin: const Offset(1, 0),
-            end: Offset.zero,
-          ).animate(CurvedAnimation(parent: anim, curve: Curves.easeOutCubic)),
-          child: child,
-        ),
-      ),
+    SmoothNavigation.slideRight(
+      context,
+      (_) => const SignUpPage(),
+      routeName: 'sign_up',
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final screenH = MediaQuery.of(context).size.height;
-    // Scale factor: 1.0 on a 700px+ screen, smaller on compact screens
-    final s = (screenH / 720).clamp(0.70, 1.0);
+    final mq = MediaQuery.of(context);
+    final screenH = mq.size.height;
+    final screenW = mq.size.width;
+    // Scale the decorative header for compact phones while keeping the form
+    // fully scrollable when the keyboard opens.
+    final s = ((screenH / 760) * (screenW / 390)).clamp(0.68, 1.0);
+    final bottomInset = mq.viewInsets.bottom;
 
     return Scaffold(
       backgroundColor: kAuthLightBlueBg,
-      resizeToAvoidBottomInset: false,
       body: Container(
         decoration: const BoxDecoration(gradient: kAuthBgGradient),
         child: SafeArea(
@@ -239,18 +218,35 @@ class _SignInPageState extends State<SignInPage>
                     onBackTap: () => Navigator.of(context).maybePop(),
                   ),
 
-                  // ── No-scroll Form Area ────────────────────────────────
+                  // ── Scrollable Form Area ───────────────────────────────
                   Expanded(
-                    child: FadeTransition(
-                      opacity: _fadeAnim,
-                      child: SlideTransition(
-                        position: _slideAnim,
-                        child: Padding(
-                          padding: EdgeInsets.fromLTRB(26 * s, 8 * s, 26 * s, 0),
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.start,
-                            crossAxisAlignment: CrossAxisAlignment.center,
-                            children: [
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        return SingleChildScrollView(
+                          physics: const BouncingScrollPhysics(),
+                          keyboardDismissBehavior:
+                              ScrollViewKeyboardDismissBehavior.onDrag,
+                          padding: EdgeInsets.only(bottom: bottomInset + 12),
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(
+                              minHeight: constraints.maxHeight,
+                            ),
+                            child: FadeTransition(
+                              opacity: _fadeAnim,
+                              child: SlideTransition(
+                                position: _slideAnim,
+                                child: Padding(
+                                  padding: EdgeInsets.fromLTRB(
+                                    26 * s,
+                                    8 * s,
+                                    26 * s,
+                                    16,
+                                  ),
+                                  child: Column(
+                                    mainAxisAlignment: MainAxisAlignment.start,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.center,
+                                    children: [
                               // ── Circular Badge ──────────────────────────
                               AuthCircularBadge(size: 120 * s),
                               SizedBox(height: 10 * s),
@@ -428,10 +424,14 @@ class _SignInPageState extends State<SignInPage>
                                 onGoogleTap: _handleGoogleSignIn,
                               ),
                               SizedBox(height: 4 * s),
-                            ],
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
                           ),
-                        ),
-                      ),
+                        );
+                      },
                     ),
                   ),
                 ],

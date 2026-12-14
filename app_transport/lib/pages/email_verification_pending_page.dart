@@ -8,6 +8,7 @@ import 'home_page.dart';
 import 'sign_in_page.dart';
 import '../services/auth_service.dart';
 import '../services/notification_service.dart';
+import '../services/smooth_navigation.dart';
 
 class EmailVerificationPendingPage extends StatefulWidget {
   const EmailVerificationPendingPage({super.key});
@@ -51,10 +52,7 @@ class _EmailVerificationPendingPageState
         await context.read<NotificationService>().registerForUser(user.uid);
       }
       if (!mounted) return;
-      Navigator.of(context).pushAndRemoveUntil(
-        MaterialPageRoute(builder: (_) => const HomePage()),
-        (_) => false,
-      );
+      SmoothNavigation.resetTo(context, const HomePage());
       return;
     }
 
@@ -96,10 +94,7 @@ class _EmailVerificationPendingPageState
   Future<void> _backToSignIn() async {
     await context.read<AuthService>().signOut();
     if (!mounted) return;
-    Navigator.of(context).pushAndRemoveUntil(
-      MaterialPageRoute(builder: (_) => const SignInPage()),
-      (_) => false,
-    );
+    SmoothNavigation.resetTo(context, const SignInPage());
   }
 
   @override
@@ -139,8 +134,9 @@ class _EmailVerificationPendingPageState
               ),
             ),
             Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
+              child: SingleChildScrollView(
+                physics: const BouncingScrollPhysics(),
+                padding: const EdgeInsets.fromLTRB(20, 68, 20, 24),
                 child: Container(
                   constraints: const BoxConstraints(maxWidth: 460),
                   padding: const EdgeInsets.all(24),

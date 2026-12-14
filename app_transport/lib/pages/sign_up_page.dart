@@ -7,6 +7,7 @@ import 'admin/admin_dashboard_page.dart';
 import 'sign_in_page.dart';
 import '../services/auth_service.dart';
 import '../services/notification_service.dart';
+import '../services/smooth_navigation.dart';
 
 class SignUpPage extends StatefulWidget {
   const SignUpPage({super.key});
@@ -84,26 +85,7 @@ class _SignUpPageState extends State<SignUpPage>
 
   void _goToHome({required bool isAdmin}) {
     final target = isAdmin ? const AdminDashboardPage() : const HomePage();
-    Navigator.of(context).pushAndRemoveUntil(
-      PageRouteBuilder(
-        transitionDuration: const Duration(milliseconds: 650),
-        reverseTransitionDuration: const Duration(milliseconds: 400),
-        pageBuilder: (context, anim, secAnim) => target,
-        transitionsBuilder: (context, anim, secAnim, child) {
-          return FadeTransition(
-            opacity: CurvedAnimation(parent: anim, curve: Curves.easeOut),
-            child: SlideTransition(
-              position: Tween<Offset>(
-                begin: const Offset(0, 0.08),
-                end: Offset.zero,
-              ).animate(CurvedAnimation(parent: anim, curve: Curves.easeOut)),
-              child: child,
-            ),
-          );
-        },
-      ),
-      (_) => false,
-    );
+    SmoothNavigation.resetTo(context, target);
   }
 
   Future<void> _handleSignUp() async {
@@ -131,12 +113,12 @@ class _SignUpPageState extends State<SignUpPage>
 
     if (success) {
       _showSuccessSnackBar(authService.errorMessage ?? 'Account created!');
-      Future.delayed(const Duration(milliseconds: 700), () {
+      Future.delayed(const Duration(milliseconds: 180), () {
         if (!mounted) return;
-        Navigator.of(context).pushReplacement(
-          MaterialPageRoute(
-            builder: (_) => const EmailVerificationPendingPage(),
-          ),
+        SmoothNavigation.replaceWith(
+          context,
+          (_) => const EmailVerificationPendingPage(),
+          routeName: 'email_verification',
         );
       });
     } else {
@@ -161,10 +143,10 @@ class _SignUpPageState extends State<SignUpPage>
       _showSuccessSnackBar(
         authService.errorMessage ?? 'Signed up with Google successfully',
       );
-      Future.delayed(
-        const Duration(milliseconds: 500),
-        () => _goToHome(isAdmin: user?.isAdmin == true),
-      );
+      Future.delayed(const Duration(milliseconds: 180), () {
+        if (!mounted) return;
+        _goToHome(isAdmin: user?.isAdmin == true);
+      });
       return;
     }
 
@@ -230,29 +212,27 @@ class _SignUpPageState extends State<SignUpPage>
   }
 
   void _goToSignIn() {
-    Navigator.of(context).pushReplacement(
-      PageRouteBuilder(
-        transitionDuration: const Duration(milliseconds: 450),
-        pageBuilder: (context, anim, secAnim) => const SignInPage(),
-        transitionsBuilder: (context, anim, secAnim, child) => SlideTransition(
-          position: Tween<Offset>(
-            begin: const Offset(-1, 0),
-            end: Offset.zero,
-          ).animate(CurvedAnimation(parent: anim, curve: Curves.easeOutCubic)),
-          child: child,
-        ),
-      ),
+    if (Navigator.of(context).canPop()) {
+      Navigator.of(context).pop();
+      return;
+    }
+    SmoothNavigation.replaceWith(
+      context,
+      (_) => const SignInPage(),
+      routeName: 'sign_in',
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final screenH = MediaQuery.of(context).size.height;
-    final s = (screenH / 720).clamp(0.68, 1.0);
+    final mq = MediaQuery.of(context);
+    final screenH = mq.size.height;
+    final screenW = mq.size.width;
+    final s = ((screenH / 760) * (screenW / 390)).clamp(0.66, 1.0);
+    final bottomInset = mq.viewInsets.bottom;
 
     return Scaffold(
       backgroundColor: kAuthLightBlueBg,
-      resizeToAvoidBottomInset: false,
       body: Container(
         decoration: const BoxDecoration(gradient: kAuthBgGradient),
         child: SafeArea(
@@ -264,18 +244,35 @@ class _SignUpPageState extends State<SignUpPage>
                   // ── Top Navigation Bar ─────────────────────────────────
                   AuthTopBar(onBackTap: () => Navigator.of(context).maybePop()),
 
-                  // ── No-scroll Form Area ────────────────────────────────
+                  // ── Scrollable Form Area ───────────────────────────────
                   Expanded(
-                    child: FadeTransition(
-                      opacity: _fadeAnim,
-                      child: SlideTransition(
-                        position: _slideAnim,
-                        child: Padding(
-                          padding: EdgeInsets.fromLTRB(26 * s, 2 * s, 26 * s, 0),
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.start,
-                            crossAxisAlignment: CrossAxisAlignment.center,
-                            children: [
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        return SingleChildScrollView(
+                          physics: const BouncingScrollPhysics(),
+                          keyboardDismissBehavior:
+                              ScrollViewKeyboardDismissBehavior.onDrag,
+                          padding: EdgeInsets.only(bottom: bottomInset + 12),
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(
+                              minHeight: constraints.maxHeight,
+                            ),
+                            child: FadeTransition(
+                              opacity: _fadeAnim,
+                              child: SlideTransition(
+                                position: _slideAnim,
+                                child: Padding(
+                                  padding: EdgeInsets.fromLTRB(
+                                    26 * s,
+                                    2 * s,
+                                    26 * s,
+                                    16,
+                                  ),
+                                  child: Column(
+                                    mainAxisAlignment: MainAxisAlignment.start,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.center,
+                                    children: [
                               // ── Circular Badge ──────────────────────────
                               AuthCircularBadge(size: 110 * s),
                               SizedBox(height: 8 * s),
@@ -441,10 +438,14 @@ class _SignUpPageState extends State<SignUpPage>
                                 onGoogleTap: _handleGoogleSignUp,
                               ),
                               SizedBox(height: 8 * s),
-                            ],
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
                           ),
-                        ),
-                      ),
+                        );
+                      },
                     ),
                   ),
                 ],

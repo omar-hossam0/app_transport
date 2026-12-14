@@ -322,8 +322,11 @@ class _ChatBotSheetState extends State<_ChatBotSheet> {
   @override
   Widget build(BuildContext context) {
     context.watch<TripService>();
-    final btm = MediaQuery.of(context).viewInsets.bottom;
-    final height = MediaQuery.of(context).size.height * 0.74;
+    final mq = MediaQuery.of(context);
+    final btm = mq.viewInsets.bottom;
+    final maxHeight = (mq.size.height - btm - mq.padding.top - 24)
+        .clamp(300.0, mq.size.height * 0.9);
+    final height = (mq.size.height * 0.74).clamp(300.0, maxHeight);
 
     return Padding(
       padding: EdgeInsets.only(bottom: btm),
@@ -456,14 +459,18 @@ class _Header extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(width: 5),
-                    Text(
-                      UiTranslation.display(
-                        context,
-                        'Online - AI Travel Guide',
-                      ),
-                      style: roboto(
-                        fontSize: 11,
-                        color: Colors.white.withValues(alpha: 0.80),
+                    Flexible(
+                      child: Text(
+                        UiTranslation.display(
+                          context,
+                          'Online - AI Travel Guide',
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: roboto(
+                          fontSize: 11,
+                          color: Colors.white.withValues(alpha: 0.80),
+                        ),
                       ),
                     ),
                   ],

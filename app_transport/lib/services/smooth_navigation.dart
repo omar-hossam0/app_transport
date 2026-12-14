@@ -1,52 +1,21 @@
 import 'package:flutter/material.dart';
 import 'page_transition.dart';
 
-/// Navigation helper with smooth page transitions
+/// Navigation helper with one consistent, smooth transition system for the
+/// whole app.
 class SmoothNavigation {
-  /// Navigate to a page with slide up animation
-  static Future<T?> slideUp<T>(
-    BuildContext context,
-    WidgetBuilder pageBuilder, {
-    String routeName = '',
-    Duration duration = const Duration(milliseconds: 450),
-    bool rootNavigator = false,
-  }) {
-    return Navigator.of(context, rootNavigator: rootNavigator).push<T>(
-      PageTransition.slideInUp(
-        builder: pageBuilder,
-        settings: routeName,
-        duration: duration,
-      ),
-    );
-  }
+  SmoothNavigation._();
 
-  /// Navigate to a page with zoom animation
-  static Future<T?> zoomIn<T>(
-    BuildContext context,
-    WidgetBuilder pageBuilder, {
-    String routeName = '',
-    Duration duration = const Duration(milliseconds: 400),
-    bool rootNavigator = false,
-  }) {
-    return Navigator.of(context, rootNavigator: rootNavigator).push<T>(
-      PageTransition.zoomIn(
-        builder: pageBuilder,
-        settings: routeName,
-        duration: duration,
-      ),
-    );
-  }
-
-  /// Navigate to a page with slide from right animation
+  /// Push a page with the standard horizontal slide transition.
   static Future<T?> slideRight<T>(
     BuildContext context,
     WidgetBuilder pageBuilder, {
     String routeName = '',
-    Duration duration = const Duration(milliseconds: 450),
+    Duration duration = PageTransition.defaultDuration,
     bool rootNavigator = false,
   }) {
     return Navigator.of(context, rootNavigator: rootNavigator).push<T>(
-      PageTransition.slideInRight(
+      PageTransition.slideInRight<T>(
         builder: pageBuilder,
         settings: routeName,
         duration: duration,
@@ -54,16 +23,67 @@ class SmoothNavigation {
     );
   }
 
-  /// Navigate to a page with rotate animation
+  /// Push a page with a bottom-up slide transition.
+  static Future<T?> slideUp<T>(
+    BuildContext context,
+    WidgetBuilder pageBuilder, {
+    String routeName = '',
+    Duration duration = PageTransition.defaultDuration,
+    bool rootNavigator = false,
+  }) {
+    return Navigator.of(context, rootNavigator: rootNavigator).push<T>(
+      PageTransition.slideInUp<T>(
+        builder: pageBuilder,
+        settings: routeName,
+        duration: duration,
+      ),
+    );
+  }
+
+  /// Push a page with a fade + subtle scale transition.
+  static Future<T?> fade<T>(
+    BuildContext context,
+    WidgetBuilder pageBuilder, {
+    String routeName = '',
+    Duration duration = const Duration(milliseconds: 320),
+    bool rootNavigator = false,
+  }) {
+    return Navigator.of(context, rootNavigator: rootNavigator).push<T>(
+      PageTransition.fadeScale<T>(
+        builder: pageBuilder,
+        settings: routeName,
+        duration: duration,
+      ),
+    );
+  }
+
+  /// Push a page with a zoom transition.
+  static Future<T?> zoomIn<T>(
+    BuildContext context,
+    WidgetBuilder pageBuilder, {
+    String routeName = '',
+    Duration duration = const Duration(milliseconds: 280),
+    bool rootNavigator = false,
+  }) {
+    return Navigator.of(context, rootNavigator: rootNavigator).push<T>(
+      PageTransition.zoomIn<T>(
+        builder: pageBuilder,
+        settings: routeName,
+        duration: duration,
+      ),
+    );
+  }
+
+  /// Push a page with a rotate transition.
   static Future<T?> rotateIn<T>(
     BuildContext context,
     WidgetBuilder pageBuilder, {
     String routeName = '',
-    Duration duration = const Duration(milliseconds: 500),
+    Duration duration = const Duration(milliseconds: 320),
     bool rootNavigator = false,
   }) {
     return Navigator.of(context, rootNavigator: rootNavigator).push<T>(
-      PageTransition.rotateIn(
+      PageTransition.rotateIn<T>(
         builder: pageBuilder,
         settings: routeName,
         duration: duration,
@@ -71,19 +91,41 @@ class SmoothNavigation {
     );
   }
 
-  /// Replace current page with smooth transition
+  /// Route used for full-screen resets (splash → home/admin/sign-in, logout).
+  static Route<T> fadeRoute<T>(
+    Widget page, {
+    Duration duration = const Duration(milliseconds: 320),
+  }) {
+    return PageTransition.fadeScale<T>(
+      builder: (_) => page,
+      duration: duration,
+    );
+  }
+
+  /// Clears the navigation stack and shows [page] with a smooth fade.
+  static Future<T?> resetTo<T>(
+    BuildContext context,
+    Widget page, {
+    bool rootNavigator = true,
+    Duration duration = const Duration(milliseconds: 320),
+  }) {
+    return Navigator.of(context, rootNavigator: rootNavigator)
+        .pushAndRemoveUntil<T>(fadeRoute<T>(page, duration: duration), (_) => false);
+  }
+
+  /// Replace the current page with a horizontal slide.
   static Future<T?> replaceWith<T>(
     BuildContext context,
     WidgetBuilder pageBuilder, {
     String routeName = '',
-    Duration duration = const Duration(milliseconds: 450),
+    Duration duration = PageTransition.defaultDuration,
     bool rootNavigator = false,
   }) {
     return Navigator.of(
       context,
       rootNavigator: rootNavigator,
     ).pushReplacement<T, void>(
-      PageTransition.slideInUp(
+      PageTransition.slideInRight<T>(
         builder: pageBuilder,
         settings: routeName,
         duration: duration,
@@ -91,20 +133,8 @@ class SmoothNavigation {
     );
   }
 
-  /// Pop with smooth animation
+  /// Pop with the route's reverse transition.
   static void pop<T>(BuildContext context, [T? result]) {
     Navigator.of(context).pop<T>(result);
-  }
-
-  /// Pop and push new page
-  static Future<T?> popAndPushNamed<T extends Object?, TT extends Object?>(
-    BuildContext context,
-    String newRouteName, {
-    TT? result,
-    Duration duration = const Duration(milliseconds: 450),
-  }) {
-    return Navigator.of(
-      context,
-    ).popAndPushNamed<T, TT>(newRouteName, result: result);
   }
 }

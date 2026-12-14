@@ -554,9 +554,20 @@ class _FlyingTaxiPageState extends State<FlyingTaxiPage>
       );
     }
 
-    // Add local trips that aren't in Firebase yet (by name)
+    // Add local trips that aren't in Firebase yet (by name), skipping any
+    // trip the admin has hidden or deleted from the catalog.
     for (var i = 0; i < flyingTrips.length; i++) {
-      final local = _forLocale(flyingTrips[i], i, isArabic);
+      final source = flyingTrips[i];
+      if (tripSvc.isTripHidden(
+        id: source.id,
+        name: source.name,
+        type: TripType.flying,
+        durationMinutes: source.durationMinutes,
+        priceUsd: source.priceUsd.toDouble(),
+      )) {
+        continue;
+      }
+      final local = _forLocale(source, i, isArabic);
       if (!allTrips.any((t) => t.name == local.name)) {
         allTrips.add(local);
       }
@@ -566,8 +577,21 @@ class _FlyingTaxiPageState extends State<FlyingTaxiPage>
     final hPad = (w * 0.053).clamp(16.0, 28.0); // ~22 on M31
     final gridSpacing = (w * 0.039).clamp(12.0, 20.0); // ~16 on M31
     final gridMainSpacing = (w * 0.044).clamp(14.0, 22.0); // ~18
+    final crossAxisCount = w >= 1000
+        ? 4
+        : w >= 700
+        ? 3
+        : w < 340
+        ? 1
+        : 2;
     // Taller cards on narrow/tall phones → better for Arabic text
-    final aspectRatio = (w / h) < 0.48 ? 0.64 : 0.72;
+    final aspectRatio = crossAxisCount == 1
+        ? 1.18
+        : crossAxisCount == 2
+        ? ((w / h) < 0.48 ? 0.62 : 0.70)
+        : crossAxisCount == 3
+        ? 0.76
+        : 0.80;
     final titleFs = (w * 0.053).clamp(18.0, 24.0); // ~22
     final subtitleFs = (w * 0.031).clamp(11.0, 14.0); // ~13
 
@@ -660,7 +684,7 @@ class _FlyingTaxiPageState extends State<FlyingTaxiPage>
                 padding: EdgeInsets.symmetric(horizontal: hPad),
                 sliver: SliverGrid(
                   gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: 2,
+                    crossAxisCount: crossAxisCount,
                     mainAxisSpacing: gridMainSpacing,
                     crossAxisSpacing: gridSpacing,
                     childAspectRatio: aspectRatio,

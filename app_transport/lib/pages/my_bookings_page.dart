@@ -25,6 +25,7 @@ class _MyBookingsPageState extends State<MyBookingsPage>
   late final TabController _tab;
   List<Booking> _bookings = [];
   bool _didLoad = false;
+  BookingService? _bookingService;
 
   String _t(String en, String ar) =>
       context.read<LanguageService>().isArabic ? ar : en;
@@ -38,6 +39,11 @@ class _MyBookingsPageState extends State<MyBookingsPage>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final service = context.read<BookingService>();
+    if (!identical(_bookingService, service)) {
+      _bookingService?.removeListener(_syncFromService);
+      _bookingService = service..addListener(_syncFromService);
+    }
     if (!_didLoad) {
       _didLoad = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -46,16 +52,22 @@ class _MyBookingsPageState extends State<MyBookingsPage>
     }
   }
 
-  Future<void> _loadBookings() async {
+  void _syncFromService() {
+    if (!mounted || _bookingService == null) return;
+    setState(() => _bookings = List<Booking>.from(_bookingService!.bookings));
+  }
+
+  Future<void> _loadBookings({bool force = false}) async {
     final auth = context.read<AuthService>();
     final svc = context.read<BookingService>();
     if (!auth.isLoggedIn) return;
-    await svc.loadBookings(auth.currentUser!.uid);
+    await svc.loadBookings(auth.currentUser!.uid, force: force);
     if (mounted) setState(() => _bookings = List.from(svc.bookings));
   }
 
   @override
   void dispose() {
+    _bookingService?.removeListener(_syncFromService);
     _tab.dispose();
     super.dispose();
   }
@@ -258,6 +270,7 @@ class _MyBookingsPageState extends State<MyBookingsPage>
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (context, setS) => AlertDialog(
+          scrollable: true,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(22),
           ),
@@ -787,12 +800,14 @@ class _MyBookingsPageState extends State<MyBookingsPage>
                       onView: _openDetail,
                       onModify: _showModifyDialog,
                       onCancel: _showCancelDialog,
+                      onRefresh: () => _loadBookings(force: true),
                     ),
                     _PastTab(
                       bookings: _past,
                       formatDate: _formatDate,
                       onReview: _showReviewDialog,
                       onView: _openDetail,
+                      onRefresh: () => _loadBookings(force: true),
                     ),
                   ],
                 ),
@@ -838,6 +853,7 @@ class _UpcomingTab extends StatelessWidget {
   final void Function(Booking) onView;
   final void Function(Booking) onModify;
   final void Function(Booking) onCancel;
+  final Future<void> Function()? onRefresh;
 
   const _UpcomingTab({
     required this.bookings,
@@ -845,27 +861,39 @@ class _UpcomingTab extends StatelessWidget {
     required this.onView,
     required this.onModify,
     required this.onCancel,
+    this.onRefresh,
   });
 
   @override
   Widget build(BuildContext context) {
-    if (bookings.isEmpty) {
-      return _EmptyState(tab: 'upcoming');
-    }
-    return ListView.builder(
-      physics: const BouncingScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(20, 20, 20, 30),
-      itemCount: bookings.length,
-      itemBuilder: (context, i) {
-        final b = bookings[i];
-        return _UpcomingCard(
-          booking: b,
-          formatDate: formatDate,
-          onView: () => onView(b),
-          onModify: () => onModify(b),
-          onCancel: () => onCancel(b),
-        );
-      },
+    return RefreshIndicator(
+      color: kBlue,
+      onRefresh: onRefresh ?? () async {},
+      child: bookings.isEmpty
+          ? ListView(
+              physics: const AlwaysScrollableScrollPhysics(
+                parent: BouncingScrollPhysics(),
+              ),
+              padding: const EdgeInsets.only(top: 48),
+              children: const [_EmptyState(tab: 'upcoming')],
+            )
+          : ListView.builder(
+              physics: const AlwaysScrollableScrollPhysics(
+                parent: BouncingScrollPhysics(),
+              ),
+              padding: const EdgeInsets.fromLTRB(20, 20, 20, 30),
+              itemCount: bookings.length,
+              itemBuilder: (context, i) {
+                final b = bookings[i];
+                return _UpcomingCard(
+                  booking: b,
+                  formatDate: formatDate,
+                  onView: () => onView(b),
+                  onModify: () => onModify(b),
+                  onCancel: () => onCancel(b),
+                );
+              },
+            ),
     );
   }
 }
@@ -1163,32 +1191,45 @@ class _PastTab extends StatelessWidget {
   final String Function(DateTime) formatDate;
   final void Function(Booking) onReview;
   final void Function(Booking) onView;
+  final Future<void> Function()? onRefresh;
 
   const _PastTab({
     required this.bookings,
     required this.formatDate,
     required this.onReview,
     required this.onView,
+    this.onRefresh,
   });
 
   @override
   Widget build(BuildContext context) {
-    if (bookings.isEmpty) {
-      return _EmptyState(tab: 'past');
-    }
-    return ListView.builder(
-      physics: const BouncingScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(20, 20, 20, 30),
-      itemCount: bookings.length,
-      itemBuilder: (context, i) {
-        final b = bookings[i];
-        return _PastCard(
-          booking: b,
-          formatDate: formatDate,
-          onReview: () => onReview(b),
-          onView: () => onView(b),
-        );
-      },
+    return RefreshIndicator(
+      color: kBlue,
+      onRefresh: onRefresh ?? () async {},
+      child: bookings.isEmpty
+          ? ListView(
+              physics: const AlwaysScrollableScrollPhysics(
+                parent: BouncingScrollPhysics(),
+              ),
+              padding: const EdgeInsets.only(top: 48),
+              children: const [_EmptyState(tab: 'past')],
+            )
+          : ListView.builder(
+              physics: const AlwaysScrollableScrollPhysics(
+                parent: BouncingScrollPhysics(),
+              ),
+              padding: const EdgeInsets.fromLTRB(20, 20, 20, 30),
+              itemCount: bookings.length,
+              itemBuilder: (context, i) {
+                final b = bookings[i];
+                return _PastCard(
+                  booking: b,
+                  formatDate: formatDate,
+                  onReview: () => onReview(b),
+                  onView: () => onView(b),
+                );
+              },
+            ),
     );
   }
 }

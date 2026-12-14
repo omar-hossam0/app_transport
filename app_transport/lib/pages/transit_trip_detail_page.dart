@@ -173,15 +173,23 @@ class _TransitTripDetailPageState extends State<TransitTripDetailPage>
               bottom: MediaQuery.of(ctx).viewInsets.bottom,
             ),
             child: Container(
-              padding: const EdgeInsets.fromLTRB(24, 16, 24, 32),
+              constraints: BoxConstraints(
+                maxHeight:
+                    (MediaQuery.of(ctx).size.height -
+                        MediaQuery.of(ctx).viewInsets.bottom) *
+                    0.9,
+              ),
               decoration: const BoxDecoration(
                 color: Colors.white,
                 borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
               ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
+              child: SingleChildScrollView(
+                physics: const BouncingScrollPhysics(),
+                padding: const EdgeInsets.fromLTRB(24, 16, 24, 32),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
                   // Handle bar
                   Center(
                     child: Container(
@@ -299,15 +307,19 @@ class _TransitTripDetailPageState extends State<TransitTripDetailPage>
                             : null,
                       ),
                       const SizedBox(width: 16),
-                      Text(
-                        _t(
-                          'Total: \$${trip.priceUsd * travelers}',
-                          'الاجمالي: \$${trip.priceUsd * travelers}',
-                        ),
-                        style: roboto(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w700,
-                          color: kBlue,
+                      Expanded(
+                        child: Text(
+                          _t(
+                            'Total: \$${trip.priceUsd * travelers}',
+                            'الاجمالي: \$${trip.priceUsd * travelers}',
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: roboto(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                            color: kBlue,
+                          ),
                         ),
                       ),
                     ],
@@ -397,6 +409,7 @@ class _TransitTripDetailPageState extends State<TransitTripDetailPage>
                   ),
                 ],
               ),
+            ),
             ),
           );
         },
@@ -1232,6 +1245,9 @@ class _TransitTripDetailPageState extends State<TransitTripDetailPage>
                             child: Center(
                               child: Text(
                                 _t('Book This Trip', 'احجز هذه الرحلة'),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                textAlign: TextAlign.center,
                                 style: roboto(
                                   fontSize: 16,
                                   fontWeight: FontWeight.w700,

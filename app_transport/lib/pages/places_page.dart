@@ -3,7 +3,8 @@ import 'auth_widgets.dart';
 import '../services/ui_translation.dart';
 
 class PlacesPage extends StatelessWidget {
-  const PlacesPage({super.key});
+  final VoidCallback? onBack;
+  const PlacesPage({super.key, this.onBack});
 
   static const _places = [
     (
@@ -94,7 +95,7 @@ class PlacesPage extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   GestureDetector(
-                    onTap: () => Navigator.of(context).maybePop(),
+                    onTap: onBack ?? () => Navigator.of(context).maybePop(),
                     child: Container(
                       width: 44,
                       height: 44,
@@ -177,6 +178,8 @@ class PlacesPage extends StatelessWidget {
                           children: [
                             Text(
                               UiTranslation.display(context, p.$1),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
                               style: roboto(
                                 fontSize: 14,
                                 fontWeight: FontWeight.w700,
@@ -191,11 +194,15 @@ class PlacesPage extends StatelessWidget {
                                   color: Colors.grey.shade400,
                                 ),
                                 const SizedBox(width: 3),
-                                Text(
-                                  UiTranslation.display(context, p.$2),
-                                  style: roboto(
-                                    fontSize: 11,
-                                    color: Colors.grey.shade500,
+                                Expanded(
+                                  child: Text(
+                                    UiTranslation.display(context, p.$2),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: roboto(
+                                      fontSize: 11,
+                                      color: Colors.grey.shade500,
+                                    ),
                                   ),
                                 ),
                               ],

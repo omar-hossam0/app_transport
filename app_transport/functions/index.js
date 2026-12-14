@@ -114,6 +114,114 @@ function formatDate(epoch) {
   }
 }
 
+function bookingStatusCopy(status) {
+  switch (status) {
+    case "accepted":
+      return {
+        subject: "Booking Accepted",
+        headline: "Your booking has been accepted",
+        line: "Our team has accepted your booking. We look forward to welcoming you.",
+      };
+    case "rejected":
+      return {
+        subject: "Booking Request Rejected",
+        headline: "Your booking request was rejected",
+        line: "Unfortunately we could not approve this booking request. Please contact support for more details.",
+      };
+    case "completed":
+      return {
+        subject: "Trip Completed",
+        headline: "Your trip is complete",
+        line: "We hope you enjoyed your trip. Thank you for choosing App Transport.",
+      };
+    case "cancelled":
+      return {
+        subject: "Booking Cancelled",
+        headline: "Your booking has been cancelled",
+        line: "This booking has been cancelled. If you did not expect this, please contact support.",
+      };
+    default:
+      return {
+        subject: "Booking Pending Review",
+        headline: "Your booking is pending review",
+        line: "Your booking is waiting for confirmation from our team.",
+      };
+  }
+}
+
+async function sendBookingStatusEmail(booking, status, bookingKey) {
+  const toEmail = (booking.userEmail || "").trim();
+  if (!toEmail) return;
+
+  const transport = createMailTransport();
+  if (!transport) {
+    functions.logger.warn("SMTP not configured. Skip booking status email.", {
+      bookingKey,
+      status,
+    });
+    return;
+  }
+
+  const fromEmail =
+    process.env.BOOKING_EMAIL_FROM ||
+    process.env.SMTP_USER ||
+    process.env.APP_EMAIL ||
+    "no-reply@apptransport.com";
+  const bookingId = booking.id || bookingKey;
+  const tripName = booking.tripName || "Your Trip";
+  const dateText = formatDate(booking.dateEpoch);
+  const totalPrice =
+    Number(booking.pricePerPerson || 0) * Number(booking.travelers || 1);
+  const copy = bookingStatusCopy(status);
+
+  const text = [
+    `Hello ${booking.userName || "Traveler"},`,
+    "",
+    copy.line,
+    `Status: ${status}`,
+    `Booking ID: ${bookingId}`,
+    `Trip: ${tripName}`,
+    `Date: ${dateText}`,
+    `Travelers: ${booking.travelers || 1}`,
+    `Total: $${totalPrice.toFixed(2)}`,
+    "",
+    "Thank you for using App Transport.",
+  ].join("\n");
+
+  const html = `
+      <div style="font-family: Arial, sans-serif; line-height: 1.6; color: #1b1f24;">
+        <h2 style="margin-bottom: 8px;">${copy.headline}</h2>
+        <p>Hello ${booking.userName || "Traveler"},</p>
+        <p>${copy.line}</p>
+        <table cellpadding="6" cellspacing="0" border="0" style="border-collapse: collapse;">
+          <tr><td><strong>Booking ID</strong></td><td>${bookingId}</td></tr>
+          <tr><td><strong>Trip</strong></td><td>${tripName}</td></tr>
+          <tr><td><strong>Status</strong></td><td>${status}</td></tr>
+          <tr><td><strong>Date</strong></td><td>${dateText}</td></tr>
+          <tr><td><strong>Travelers</strong></td><td>${booking.travelers || 1}</td></tr>
+          <tr><td><strong>Total</strong></td><td>$${totalPrice.toFixed(2)}</td></tr>
+        </table>
+        <p style="margin-top: 16px;">Thank you for using App Transport.</p>
+      </div>
+    `;
+
+  try {
+    await transport.sendMail({
+      from: fromEmail,
+      to: toEmail,
+      subject: `${copy.subject} - ${bookingId}`,
+      text,
+      html,
+    });
+  } catch (error) {
+    functions.logger.error("Booking status email send failed", {
+      bookingKey,
+      status,
+      error: error?.message || String(error),
+    });
+  }
+}
+
 async function getAllTokens() {
   const snap = await db.ref("user_tokens").get();
   if (!snap.exists()) return [];
@@ -180,28 +288,31 @@ exports.onBookingStatusChange = functions.database
     if (!uid) return null;
 
     const tokens = await getTokensForUser(uid);
-    if (!tokens.length) return null;
 
-    const payload = {
-      notification: {
-        title: "Booking Update",
-        body: `Your booking is now ${after}.`,
-      },
-      data: {
-        bookingId: booking.id || "",
-        status: after,
-      },
-    };
+    if (tokens.length) {
+      const payload = {
+        notification: {
+          title: "Booking Update",
+          body: `Your booking is now ${after}.`,
+        },
+        data: {
+          bookingId: booking.id || "",
+          status: after,
+        },
+      };
 
-    const response = await admin.messaging().sendEachForMulticast({
-      tokens,
-      ...payload,
-    });
+      const response = await admin.messaging().sendEachForMulticast({
+        tokens,
+        ...payload,
+      });
 
-    functions.logger.info("Booking status notification sent", {
-      successCount: response.successCount,
-      failureCount: response.failureCount,
-    });
+      functions.logger.info("Booking status notification sent", {
+        successCount: response.successCount,
+        failureCount: response.failureCount,
+      });
+    }
+
+    await sendBookingStatusEmail(booking, after, context.params.bookingKey);
 
     return null;
   });
@@ -238,36 +349,40 @@ exports.onBookingCreatedSendEmail = functions.database
     const dateText = formatDate(booking.dateEpoch);
     const totalPrice =
       Number(booking.pricePerPerson || 0) * Number(booking.travelers || 1);
+    const bookingStatus = booking.status || "pending";
 
-    const subject = `Booking Confirmation - ${bookingId}`;
+    const subject = `Booking Request Received - ${bookingId}`;
     const text = [
       `Hello ${booking.userName || "Traveler"},`,
       "",
-      "Your booking is confirmed.",
+      "We have received your booking request. It is currently pending confirmation from our team.",
       `Booking ID: ${bookingId}`,
       `Trip: ${tripName}`,
+      `Status: ${bookingStatus}`,
       `Date: ${dateText}`,
       `Travelers: ${booking.travelers || 1}`,
       `Payment Method: ${booking.paymentMethod || "N/A"}`,
       `Total: $${totalPrice.toFixed(2)}`,
       "",
+      "We will notify you as soon as your booking is reviewed.",
       "Thank you for using App Transport.",
     ].join("\n");
 
     const html = `
       <div style="font-family: Arial, sans-serif; line-height: 1.6; color: #1b1f24;">
-        <h2 style="margin-bottom: 8px;">Booking Confirmation</h2>
+        <h2 style="margin-bottom: 8px;">Booking Request Received</h2>
         <p>Hello ${booking.userName || "Traveler"},</p>
-        <p>Your booking is confirmed.</p>
+        <p>We have received your booking request. It is currently <strong>pending confirmation</strong> from our team.</p>
         <table cellpadding="6" cellspacing="0" border="0" style="border-collapse: collapse;">
           <tr><td><strong>Booking ID</strong></td><td>${bookingId}</td></tr>
           <tr><td><strong>Trip</strong></td><td>${tripName}</td></tr>
+          <tr><td><strong>Status</strong></td><td>${bookingStatus}</td></tr>
           <tr><td><strong>Date</strong></td><td>${dateText}</td></tr>
           <tr><td><strong>Travelers</strong></td><td>${booking.travelers || 1}</td></tr>
           <tr><td><strong>Payment</strong></td><td>${booking.paymentMethod || "N/A"}</td></tr>
           <tr><td><strong>Total</strong></td><td>$${totalPrice.toFixed(2)}</td></tr>
         </table>
-        <p style="margin-top: 16px;">Thank you for using App Transport.</p>
+        <p style="margin-top: 16px;">We will notify you as soon as your booking is reviewed. Thank you for using App Transport.</p>
       </div>
     `;
 

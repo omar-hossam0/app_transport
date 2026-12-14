@@ -5,7 +5,11 @@ import 'package:flutter/foundation.dart';
 import '../models/booking_model.dart';
 
 /// Manages trip bookings in Firebase Realtime Database.
-/// Path: bookings/{uid}/{bookingId}
+///
+/// Storage layout:
+/// - `bookings/{uid}/{bookingId}`: the traveler's own booking record.
+/// - `bookings_all/{uid}_{bookingId}`: admin mirror used by the dashboard and
+///   by Cloud Functions (status push notifications + confirmation emails).
 class BookingService extends ChangeNotifier {
   final FirebaseDatabase _db = FirebaseDatabase.instance;
 
@@ -13,7 +17,7 @@ class BookingService extends ChangeNotifier {
   List<Booking> _allBookings = [];
   bool _isLoading = false;
   bool _isAllLoading = false;
-  bool _mirrorPathAvailable = true;
+  String? _allError;
   String? _loadedUid;
   bool _loadedAll = false;
 
@@ -21,6 +25,7 @@ class BookingService extends ChangeNotifier {
   List<Booking> get allBookings => List.unmodifiable(_allBookings);
   bool get isLoading => _isLoading;
   bool get isAllLoading => _isAllLoading;
+  String? get allError => _allError;
 
   Booking _normalizedBooking(String uid, Booking booking) {
     final map = booking.toMap();
@@ -121,34 +126,33 @@ class BookingService extends ChangeNotifier {
     return collected;
   }
 
-  void _mirrorSet(String allKey, Map<String, dynamic> payload) {
-    if (!_mirrorPathAvailable) return;
-
-    unawaited(
-      _db
+  /// Best-effort mirror write to `bookings_all`. Never throws: the traveler's
+  /// own booking bucket is the primary write and must not fail because of the
+  /// admin mirror.
+  Future<void> _mirrorSet(String allKey, Map<String, dynamic> payload) async {
+    try {
+      await _db
           .ref('bookings_all/$allKey')
           .set(payload)
-          .timeout(const Duration(seconds: 10))
-          .catchError((e) {
-            _mirrorPathAvailable = false;
-            debugPrint('[BookingService] Mirror write skipped: $e');
-          }),
-    );
+          .timeout(const Duration(seconds: 10));
+    } catch (e) {
+      debugPrint('[BookingService] Mirror write skipped: $e');
+    }
   }
 
-  void _mirrorUpdate(String allKey, Map<String, dynamic> patch, String tag) {
-    if (!_mirrorPathAvailable) return;
-
-    unawaited(
-      _db
+  Future<void> _mirrorUpdate(
+    String allKey,
+    Map<String, dynamic> patch,
+    String tag,
+  ) async {
+    try {
+      await _db
           .ref('bookings_all/$allKey')
           .update(patch)
-          .timeout(const Duration(seconds: 10))
-          .catchError((e) {
-            _mirrorPathAvailable = false;
-            debugPrint('[BookingService] Mirror $tag skipped: $e');
-          }),
-    );
+          .timeout(const Duration(seconds: 10));
+    } catch (e) {
+      debugPrint('[BookingService] Mirror $tag skipped: $e');
+    }
   }
 
   // ── Load bookings for user ────────────────────────────────────────────────
@@ -184,9 +188,10 @@ class BookingService extends ChangeNotifier {
 
   // ── Load all bookings for admin ──────────────────────────────────────
 
-  Future<void> loadAllBookings() async {
-    if (_loadedAll) return;
+  Future<void> loadAllBookings({bool force = false}) async {
+    if (_loadedAll && !force) return;
     _isAllLoading = true;
+    _allError = null;
     notifyListeners();
 
     try {
@@ -220,7 +225,6 @@ class BookingService extends ChangeNotifier {
           loaded = parsed;
         }
       } catch (e) {
-        _mirrorPathAvailable = false;
         debugPrint('[BookingService] bookings_all unavailable, fallback: $e');
       }
 
@@ -229,11 +233,11 @@ class BookingService extends ChangeNotifier {
       }
 
       _allBookings = loaded;
-
       _loadedAll = true;
     } catch (e) {
       debugPrint('[BookingService] Load all error: $e');
-      _allBookings = [];
+      _allError = 'Could not load bookings. Check your connection and retry.';
+      if (_allBookings.isEmpty) _allBookings = [];
     }
 
     _isAllLoading = false;
@@ -251,7 +255,7 @@ class BookingService extends ChangeNotifier {
         .set(normalized.toMap())
         .timeout(const Duration(seconds: 10));
 
-    _mirrorSet(allKey, normalized.toMap());
+    await _mirrorSet(allKey, normalized.toMap());
 
     if (_loadedUid == uid) {
       _bookings.removeWhere((b) => b.id == normalized.id);
@@ -281,17 +285,65 @@ class BookingService extends ChangeNotifier {
     }
 
     final nowEpoch = DateTime.now().millisecondsSinceEpoch;
+
+    // Find the booking locally so the admin mirror can be written with a
+    // complete payload (legacy bookings may not exist in `bookings_all` yet).
+    Booking? existing;
+    for (final b in _allBookings) {
+      if (b.id == bookingId && (b.userId == uid || b.userId.isEmpty)) {
+        existing = b;
+        break;
+      }
+    }
+    if (existing == null) {
+      for (final b in _bookings) {
+        if (b.id == bookingId) {
+          existing = b;
+          break;
+        }
+      }
+    }
+
     await _db
         .ref('bookings/$uid/$bookingId')
         .update({'status': status.name, 'updatedAtEpoch': nowEpoch})
         .timeout(const Duration(seconds: 10));
 
+    // Mirror a complete record so the dashboard and the Cloud Functions
+    // (`onBookingStatusChange`) always have the full booking available.
     final allKey = '${uid}_$bookingId';
-    _mirrorUpdate(
-      allKey,
-      {'status': status.name, 'updatedAtEpoch': nowEpoch},
-      'status update',
-    );
+    Map<String, dynamic> mirrorPayload;
+    if (existing != null) {
+      mirrorPayload = existing.toMap();
+      mirrorPayload['userId'] = uid;
+      mirrorPayload['id'] = bookingId;
+      mirrorPayload['status'] = status.name;
+      mirrorPayload['updatedAtEpoch'] = nowEpoch;
+    } else {
+      mirrorPayload = {
+        'id': bookingId,
+        'userId': uid,
+        'status': status.name,
+        'updatedAtEpoch': nowEpoch,
+      };
+      try {
+        final snap = await _db
+            .ref('bookings/$uid/$bookingId')
+            .get()
+            .timeout(const Duration(seconds: 8));
+        if (snap.exists && snap.value is Map) {
+          final map = Map<String, dynamic>.from(snap.value as Map);
+          map['userId'] = uid;
+          map['id'] = bookingId;
+          map['status'] = status.name;
+          map['updatedAtEpoch'] = nowEpoch;
+          mirrorPayload = map;
+        }
+      } catch (e) {
+        debugPrint('[BookingService] Could not fetch booking for mirror: $e');
+      }
+    }
+    await _mirrorSet(allKey, mirrorPayload);
 
     final idx = _bookings.indexWhere((b) => b.id == bookingId);
     var changed = false;
@@ -336,7 +388,7 @@ class BookingService extends ChangeNotifier {
         .timeout(const Duration(seconds: 10));
 
     final allKey = '${uid}_$bookingId';
-    _mirrorUpdate(
+    await _mirrorUpdate(
       allKey,
       {
         'userRating': rating,
@@ -375,6 +427,7 @@ class BookingService extends ChangeNotifier {
     _loadedUid = null;
     _allBookings = [];
     _loadedAll = false;
+    _allError = null;
     notifyListeners();
   }
 }

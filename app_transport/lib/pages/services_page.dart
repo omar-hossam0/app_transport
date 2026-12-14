@@ -3,7 +3,8 @@ import 'auth_widgets.dart';
 import '../services/ui_translation.dart';
 
 class ServicesPage extends StatelessWidget {
-  const ServicesPage({super.key});
+  final VoidCallback? onBack;
+  const ServicesPage({super.key, this.onBack});
 
   static const _services = [
     (
@@ -78,7 +79,7 @@ class ServicesPage extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   GestureDetector(
-                    onTap: () => Navigator.of(context).maybePop(),
+                    onTap: onBack ?? () => Navigator.of(context).maybePop(),
                     child: Container(
                       width: 44,
                       height: 44,
@@ -126,63 +127,82 @@ class ServicesPage extends StatelessWidget {
           ),
           SliverPadding(
             padding: const EdgeInsets.fromLTRB(16, 20, 16, 100),
-            sliver: SliverGrid(
-              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 2,
-                crossAxisSpacing: 14,
-                mainAxisSpacing: 14,
-                childAspectRatio: 1.1,
-              ),
-              delegate: SliverChildBuilderDelegate((ctx, i) {
-                final s = _services[i];
-                return Container(
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(20),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.06),
-                        blurRadius: 12,
-                        offset: const Offset(0, 4),
-                      ),
-                    ],
+            sliver: SliverLayoutBuilder(
+              builder: (context, constraints) {
+                final width = constraints.crossAxisExtent;
+                final crossAxisCount = width >= 900
+                    ? 4
+                    : width >= 600
+                    ? 3
+                    : width < 340
+                    ? 1
+                    : 2;
+                final extent = crossAxisCount == 1
+                    ? 140.0
+                    : crossAxisCount == 2
+                    ? 156.0
+                    : 168.0;
+                return SliverGrid(
+                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: crossAxisCount,
+                    crossAxisSpacing: 14,
+                    mainAxisSpacing: 14,
+                    mainAxisExtent: extent,
                   ),
-                  padding: const EdgeInsets.all(18),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Container(
-                        width: 46,
-                        height: 46,
-                        decoration: BoxDecoration(
-                          color: s.$4.withValues(alpha: 0.12),
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                        child: Icon(s.$1, color: s.$4, size: 24),
+                  delegate: SliverChildBuilderDelegate((ctx, i) {
+                    final s = _services[i];
+                    return Container(
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(20),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.06),
+                            blurRadius: 12,
+                            offset: const Offset(0, 4),
+                          ),
+                        ],
                       ),
-                      const Spacer(),
-                      Text(
-                        UiTranslation.display(context, s.$2),
-                        style: roboto(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                        ),
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Container(
+                            width: 44,
+                            height: 44,
+                            decoration: BoxDecoration(
+                              color: s.$4.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                            child: Icon(s.$1, color: s.$4, size: 23),
+                          ),
+                          const Spacer(),
+                          Text(
+                            UiTranslation.display(context, s.$2),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: roboto(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            UiTranslation.display(context, s.$3),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: roboto(
+                              fontSize: 11,
+                              color: Colors.grey.shade500,
+                              height: 1.4,
+                            ),
+                          ),
+                        ],
                       ),
-                      const SizedBox(height: 4),
-                      Text(
-                        UiTranslation.display(context, s.$3),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: roboto(
-                          fontSize: 11,
-                          color: Colors.grey.shade500,
-                          height: 1.4,
-                        ),
-                      ),
-                    ],
-                  ),
+                    );
+                  }, childCount: _services.length),
                 );
-              }, childCount: _services.length),
+              },
             ),
           ),
         ],

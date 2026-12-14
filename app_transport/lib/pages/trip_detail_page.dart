@@ -170,7 +170,9 @@ class _TripDetailPageState extends State<TripDetailPage>
     final t = widget.trip;
     final isArabic = context.watch<LanguageService>().isArabic;
     final screenH = MediaQuery.of(context).size.height;
+    final screenW = MediaQuery.of(context).size.width;
     final topPad = MediaQuery.of(context).padding.top;
+    final hPad = (screenW * 0.06).clamp(16.0, 24.0);
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light.copyWith(
@@ -272,7 +274,7 @@ class _TripDetailPageState extends State<TripDetailPage>
 
                     // ── Content area ──────────────────────────────────
                     Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 24),
+                      padding: EdgeInsets.symmetric(horizontal: hPad),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -324,7 +326,7 @@ class _TripDetailPageState extends State<TripDetailPage>
                               child: Text(
                                 _display(t.name),
                                 style: roboto(
-                                  fontSize: 26,
+                                  fontSize: screenW < 360 ? 22 : 26,
                                   fontWeight: FontWeight.w800,
                                   height: 1.2,
                                 ),
@@ -640,6 +642,9 @@ class _TripDetailPageState extends State<TripDetailPage>
                                     'Book This Flight',
                                     'احجز هذه الرحلة الجوية',
                                   ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  textAlign: TextAlign.center,
                                   style: roboto(
                                     fontSize: 16,
                                     fontWeight: FontWeight.w700,
@@ -703,15 +708,23 @@ class _TripDetailPageState extends State<TripDetailPage>
               bottom: MediaQuery.of(ctx).viewInsets.bottom,
             ),
             child: Container(
-              padding: const EdgeInsets.fromLTRB(24, 16, 24, 32),
+              constraints: BoxConstraints(
+                maxHeight:
+                    (MediaQuery.of(ctx).size.height -
+                        MediaQuery.of(ctx).viewInsets.bottom) *
+                    0.9,
+              ),
               decoration: const BoxDecoration(
                 color: Colors.white,
                 borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
               ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
+              child: SingleChildScrollView(
+                physics: const BouncingScrollPhysics(),
+                padding: const EdgeInsets.fromLTRB(24, 16, 24, 32),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
                   Center(
                     child: Container(
                       width: 40,
@@ -876,6 +889,7 @@ class _TripDetailPageState extends State<TripDetailPage>
                   ),
                 ],
               ),
+            ),
             ),
           );
         },

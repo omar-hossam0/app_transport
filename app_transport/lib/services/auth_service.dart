@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:firebase_auth/firebase_auth.dart' as fb_auth;
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_database/firebase_database.dart';
@@ -38,50 +41,167 @@ class AuthService extends ChangeNotifier {
   // Session Persistence
   // ─────────────────────────────────────────────────
 
+  static const _kSessionUidKey = 'logged_in_uid';
+  static const _kCachedProfileKey = 'cached_user_profile';
+
+  /// Saves both the session uid and the full user profile locally so the app
+  /// can open straight into the dashboard on the next launch — even before
+  /// (or without) a network round-trip.
+  Future<void> _persistProfile(UserModel user) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_kSessionUidKey, user.uid);
+      await prefs.setString(_kCachedProfileKey, jsonEncode(user.toMap()));
+    } catch (e) {
+      debugPrint('[Auth] Could not cache profile: $e');
+    }
+  }
+
+  UserModel? _readCachedProfile(SharedPreferences prefs) {
+    final raw = prefs.getString(_kCachedProfileKey);
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map) {
+        return UserModel.fromMap(Map<String, dynamic>.from(decoded));
+      }
+    } catch (e) {
+      debugPrint('[Auth] Ignoring corrupt cached profile: $e');
+    }
+    return null;
+  }
+
+  bool _isSocialProvider(fb_auth.User user) {
+    return user.providerData.any(
+      (provider) =>
+          provider.providerId == 'google.com' ||
+          provider.providerId == 'facebook.com',
+    );
+  }
+
+  UserModel _profileFromFirebaseUser(
+    fb_auth.User firebaseUser, {
+    UserModel? cached,
+  }) {
+    final sameUser = cached != null && cached.uid == firebaseUser.uid;
+    final email = (firebaseUser.email ?? '').trim().toLowerCase();
+    final displayName = (firebaseUser.displayName ?? '').trim();
+    final cachedName = sameUser ? cached.name.trim() : '';
+    final phone = (firebaseUser.phoneNumber ?? '').trim();
+    final photo = (firebaseUser.photoURL ?? '').trim();
+    return UserModel(
+      uid: firebaseUser.uid,
+      email: email.isNotEmpty ? email : (sameUser ? cached.email : ''),
+      name: displayName.isNotEmpty
+          ? displayName
+          : (cachedName.isNotEmpty ? cachedName : 'Traveler'),
+      phoneNumber: phone.isNotEmpty
+          ? phone
+          : (sameUser ? cached.phoneNumber : ''),
+      photoUrl: photo.isNotEmpty
+          ? photo
+          : (sameUser ? cached.photoUrl : ''),
+      isAdmin: sameUser ? cached.isAdmin : false,
+      createdAt: sameUser ? cached.createdAt : DateTime.now(),
+      lastLogin: DateTime.now(),
+    );
+  }
+
   Future<void> _loadSavedSession() async {
     try {
+      final prefs = await SharedPreferences.getInstance();
+      final savedUid = prefs.getString(_kSessionUidKey);
+      final cached = _readCachedProfile(prefs);
       final firebaseUser = _auth.currentUser;
+
       if (firebaseUser != null) {
-        await firebaseUser.reload();
-        final refreshed = _auth.currentUser;
-        if (refreshed != null && refreshed.emailVerified) {
-          var profile = await _ensureUserProfile(firebaseUser: refreshed);
-          _currentUser = profile;
-          notifyListeners();
-          await _saveSession(refreshed.uid);
-          return;
-        }
-        if (refreshed != null && !refreshed.emailVerified) {
-          var profile = await _ensureUserProfile(firebaseUser: refreshed);
-          _needsEmailVerification = true;
-          _pendingVerificationEmail = refreshed.email;
-          _currentUser = profile;
-          notifyListeners();
-          return;
-        }
+        final isSocial = _isSocialProvider(firebaseUser);
+        final verified = firebaseUser.emailVerified || isSocial;
+        final matchingCache = (cached != null && cached.uid == firebaseUser.uid)
+            ? cached
+            : null;
+
+        // Restore immediately from cache / Firebase user so navigation to the
+        // dashboard does not wait for a network call.
+        _currentUser =
+            matchingCache ??
+            _profileFromFirebaseUser(firebaseUser, cached: matchingCache);
+        _needsEmailVerification = !verified;
+        _pendingVerificationEmail = verified ? null : firebaseUser.email;
+        notifyListeners();
+        await _persistProfile(_currentUser!);
+
+        // Refresh profile, role and verification state in the background.
+        unawaited(_refreshSessionFromFirebase(firebaseUser));
+        return;
       }
 
-      final prefs = await SharedPreferences.getInstance();
-      final savedUid = prefs.getString('logged_in_uid');
+      // Firebase session missing: restore the cached profile immediately
+      // (offline-friendly) and try to refresh it from the database.
       if (savedUid != null && savedUid.isNotEmpty) {
+        if (cached != null && cached.uid == savedUid) {
+          _currentUser = cached;
+          notifyListeners();
+        }
         await _loadUserFromDatabase(savedUid);
       }
     } catch (e) {
       debugPrint('[Auth] Error loading saved session: $e');
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        final cached = _readCachedProfile(prefs);
+        if (cached != null) {
+          _currentUser = cached;
+          notifyListeners();
+        }
+      } catch (_) {}
     } finally {
       _isRestoringSession = false;
       notifyListeners();
     }
   }
 
+  Future<void> _refreshSessionFromFirebase(fb_auth.User firebaseUser) async {
+    try {
+      try {
+        await firebaseUser.reload();
+      } catch (e) {
+        debugPrint('[Auth] Session reload skipped: $e');
+      }
+
+      final refreshed = _auth.currentUser;
+      if (refreshed == null || refreshed.uid != firebaseUser.uid) return;
+
+      final isSocial = _isSocialProvider(refreshed);
+      final verified = refreshed.emailVerified || isSocial;
+      _needsEmailVerification = !verified;
+      _pendingVerificationEmail = verified ? null : refreshed.email;
+
+      if (!verified && !isSocial) {
+        notifyListeners();
+        return;
+      }
+
+      final profile = await _ensureUserProfile(firebaseUser: refreshed);
+      if (_currentUser?.uid != profile.uid) return; // signed out meanwhile
+      _currentUser = profile;
+      await _persistProfile(profile);
+      notifyListeners();
+    } catch (e) {
+      // Keep the cached session on transient/offline errors.
+      debugPrint('[Auth] Background session refresh skipped: $e');
+    }
+  }
+
   Future<void> _saveSession(String uid) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('logged_in_uid', uid);
+    await prefs.setString(_kSessionUidKey, uid);
   }
 
   Future<void> _clearSession() async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.remove('logged_in_uid');
+    await prefs.remove(_kSessionUidKey);
+    await prefs.remove(_kCachedProfileKey);
   }
 
   // ─────────────────────────────────────────────────
@@ -123,6 +243,7 @@ class AuthService extends ChangeNotifier {
         final baseUser = UserModel.fromMap(data);
         final photoUrl = await _loadPhotoUrlFromFirestore(uid);
         _currentUser = baseUser.copyWith(photoUrl: photoUrl);
+        await _persistProfile(_currentUser!);
         notifyListeners();
         debugPrint('[Auth] Session restored for: ${_currentUser!.email}');
       }
@@ -228,6 +349,7 @@ class AuthService extends ChangeNotifier {
         name: name.trim(),
         phoneNumber: phoneNumber,
       );
+      await _persistProfile(_currentUser!);
       _needsEmailVerification = true;
       _pendingVerificationEmail = trimmedEmail;
       _errorMessage =
@@ -319,6 +441,7 @@ class AuthService extends ChangeNotifier {
 
       _currentUser = profile.copyWith(lastLogin: now);
       await _saveSession(profile.uid);
+      await _persistProfile(_currentUser!);
       _isLoading = false;
       _needsEmailVerification = false;
       _pendingVerificationEmail = null;
@@ -457,6 +580,7 @@ class AuthService extends ChangeNotifier {
 
       _currentUser = profile.copyWith(lastLogin: now);
       await _saveSession(profile.uid);
+      await _persistProfile(_currentUser!);
       _isLoading = false;
       _needsEmailVerification = false;
       _pendingVerificationEmail = null;
@@ -599,6 +723,7 @@ class AuthService extends ChangeNotifier {
 
       _currentUser = profile.copyWith(lastLogin: now);
       await _saveSession(profile.uid);
+      await _persistProfile(_currentUser!);
       _isLoading = false;
       _needsEmailVerification = false;
       _pendingVerificationEmail = null;
@@ -737,6 +862,7 @@ class AuthService extends ChangeNotifier {
         name: name,
         phoneNumber: phoneNumber ?? _currentUser!.phoneNumber,
       );
+      await _persistProfile(_currentUser!);
       notifyListeners();
       return true;
     } catch (e) {
@@ -755,6 +881,7 @@ class AuthService extends ChangeNotifier {
       }, SetOptions(merge: true));
 
       _currentUser = _currentUser!.copyWith(photoUrl: photoUrl.trim());
+      await _persistProfile(_currentUser!);
       notifyListeners();
       return true;
     } catch (e) {
@@ -920,6 +1047,7 @@ class AuthService extends ChangeNotifier {
 
     _currentUser = profile.copyWith(lastLogin: now);
     await _saveSession(profile.uid);
+    await _persistProfile(_currentUser!);
     _needsEmailVerification = false;
     _pendingVerificationEmail = null;
     _errorMessage = null;

@@ -16,6 +16,7 @@ import '../services/auth_service.dart';
 import '../services/favorites_service.dart';
 import '../services/booking_service.dart';
 import '../services/language_service.dart';
+import '../services/smooth_navigation.dart';
 
 // ── Card brand SVG logos ────────────────────────────────────────────────────
 const _kVisaSvg = '''
@@ -478,27 +479,35 @@ class _ProfilePageState extends State<ProfilePage> {
       _snack(_t('Settings page coming soon', 'صفحة الاعدادات قريبا'));
 
   void _openHelpCenter() {
-    Navigator.of(
+    SmoothNavigation.slideRight(
       context,
-    ).push(MaterialPageRoute(builder: (_) => const HelpCenterPage()));
+      (_) => const HelpCenterPage(),
+      routeName: 'help_center',
+    );
   }
 
   void _openContactUs() {
-    Navigator.of(
+    SmoothNavigation.slideRight(
       context,
-    ).push(MaterialPageRoute(builder: (_) => const ContactUsPage()));
+      (_) => const ContactUsPage(),
+      routeName: 'contact_us',
+    );
   }
 
   void _openPrivacyPolicy() {
-    Navigator.of(
+    SmoothNavigation.slideRight(
       context,
-    ).push(MaterialPageRoute(builder: (_) => const PrivacyPolicyPage()));
+      (_) => const PrivacyPolicyPage(),
+      routeName: 'privacy_policy',
+    );
   }
 
   void _openTerms() {
-    Navigator.of(
+    SmoothNavigation.slideRight(
       context,
-    ).push(MaterialPageRoute(builder: (_) => const TermsConditionsPage()));
+      (_) => const TermsConditionsPage(),
+      routeName: 'terms_conditions',
+    );
   }
 
   // ── Edit Profile ───────────────────────────────────────────────────────────
@@ -578,10 +587,7 @@ class _ProfilePageState extends State<ProfilePage> {
           if (!mounted) return;
 
           // Navigate directly to sign in
-          Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
-            MaterialPageRoute(builder: (_) => const SignInPage()),
-            (_) => false,
-          );
+          SmoothNavigation.resetTo(context, const SignInPage());
         },
       ),
     );
@@ -616,11 +622,8 @@ class _ProfilePageState extends State<ProfilePage> {
 
           if (!mounted) return;
 
-          // Pop the bottom sheet and navigate directly to sign in
-          Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
-            MaterialPageRoute(builder: (_) => const SignInPage()),
-            (_) => false,
-          );
+          // Navigate directly to sign in
+          SmoothNavigation.resetTo(context, const SignInPage());
         },
       ),
     );
@@ -735,35 +738,53 @@ class _UserInfoCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 14),
-          Text(
-            name,
-            style: roboto(
-              fontSize: 20,
-              fontWeight: FontWeight.w800,
-              color: const Color(0xFF1A1A2E),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: Text(
+              name,
+              textAlign: TextAlign.center,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: roboto(
+                fontSize: 20,
+                fontWeight: FontWeight.w800,
+                color: const Color(0xFF1A1A2E),
+              ),
             ),
           ),
           const SizedBox(height: 4),
-          Text(email, style: roboto(fontSize: 13, color: Colors.grey.shade500)),
+          Text(
+            email,
+            textAlign: TextAlign.center,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: roboto(fontSize: 13, color: Colors.grey.shade500),
+          ),
           const SizedBox(height: 2),
-          Text(phone, style: roboto(fontSize: 13, color: Colors.grey.shade500)),
+          Text(
+            phone,
+            textAlign: TextAlign.center,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: roboto(fontSize: 13, color: Colors.grey.shade500),
+          ),
           const SizedBox(height: 16),
           // Info chips row
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 8,
+            runSpacing: 8,
             children: [
               _InfoChip(
                 icon: Icons.flight_rounded,
                 label: isArabic ? '12 رحلة' : '12 Trips',
                 color: kBlue,
               ),
-              const SizedBox(width: 10),
               _InfoChip(
                 icon: Icons.star_rounded,
                 label: isArabic ? 'تقييم 4.8' : '4.8 Rating',
                 color: const Color(0xFFFFC107),
               ),
-              const SizedBox(width: 10),
               _InfoChip(
                 icon: Icons.calendar_month_rounded,
                 label: isArabic ? 'منذ 2024' : 'Since 2024',
@@ -1169,12 +1190,16 @@ class _PaymentCardTile extends StatelessWidget {
                   children: [
                     Row(
                       children: [
-                        Text(
-                          '•••• •••• •••• ${card['last4']}',
-                          style: roboto(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: const Color(0xFF1A1A2E),
+                        Flexible(
+                          child: Text(
+                            '•••• •••• •••• ${card['last4']}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: roboto(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: const Color(0xFF1A1A2E),
+                            ),
                           ),
                         ),
                         const SizedBox(width: 8),
@@ -1323,15 +1348,22 @@ class _EditProfileSheetState extends State<_EditProfileSheet> {
   Widget build(BuildContext context) {
     final isArabic = context.watch<LanguageService>().isArabic;
     final btm = MediaQuery.of(context).viewInsets.bottom;
-    return Container(
-      padding: EdgeInsets.fromLTRB(20, 20, 20, btm + 24),
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
+    return Padding(
+      padding: EdgeInsets.only(bottom: btm),
+      child: Container(
+        constraints: BoxConstraints(
+          maxHeight: (MediaQuery.of(context).size.height - btm) * 0.92,
+        ),
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+        ),
+        child: SingleChildScrollView(
+          physics: const BouncingScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
           _SheetHandle(),
           const SizedBox(height: 16),
           Text(
@@ -1408,7 +1440,9 @@ class _EditProfileSheetState extends State<_EditProfileSheet> {
               widget.phoneCtrl.text.trim(),
             ),
           ),
-        ],
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -1539,15 +1573,22 @@ class _ChangePasswordSheetState extends State<_ChangePasswordSheet> {
   @override
   Widget build(BuildContext context) {
     final btm = MediaQuery.of(context).viewInsets.bottom;
-    return Container(
-      padding: EdgeInsets.fromLTRB(20, 20, 20, btm + 24),
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
+    return Padding(
+      padding: EdgeInsets.only(bottom: btm),
+      child: Container(
+        constraints: BoxConstraints(
+          maxHeight: (MediaQuery.of(context).size.height - btm) * 0.92,
+        ),
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+        ),
+        child: SingleChildScrollView(
+          physics: const BouncingScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
           _SheetHandle(),
           const SizedBox(height: 16),
           Text(
@@ -1618,7 +1659,9 @@ class _ChangePasswordSheetState extends State<_ChangePasswordSheet> {
                 : (widget.isArabic ? 'تحديث كلمة المرور' : 'Update Password'),
             onTap: _isSaving ? () {} : _handleUpdatePassword,
           ),
-        ],
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -1639,15 +1682,22 @@ class _AddCardSheet extends StatelessWidget {
     final nameCtrl = TextEditingController();
     final expiryCtrl = TextEditingController();
     final cvvCtrl = TextEditingController();
-    return Container(
-      padding: EdgeInsets.fromLTRB(20, 20, 20, btm + 24),
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
+    return Padding(
+      padding: EdgeInsets.only(bottom: btm),
+      child: Container(
+        constraints: BoxConstraints(
+          maxHeight: (MediaQuery.of(context).size.height - btm) * 0.92,
+        ),
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+        ),
+        child: SingleChildScrollView(
+          physics: const BouncingScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
           _SheetHandle(),
           const SizedBox(height: 16),
           Row(
@@ -1727,7 +1777,9 @@ class _AddCardSheet extends StatelessWidget {
               });
             },
           ),
-        ],
+            ],
+          ),
+        ),
       ),
     );
   }
